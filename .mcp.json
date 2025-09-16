@@ -1,0 +1,23 @@
+{
+    "mcpServers": {
+      "playwright": {
+        "command": "npx",
+        "args": [
+          "@playwright/mcp@latest"
+        ]
+      },
+      "supabase": {
+        "command": "npx",
+        "args": [
+          "-y",
+          "@supabase/mcp-server-supabase@latest",
+          "--read-only",
+          "--project-ref=pjvmhavbftovpsramguf"
+        ],
+        "env": {
+          "SUPABASE_ACCESS_TOKEN": "sbp_0b14f88336335021a7dec365ec0d38928f2fb96a"
+        }
+      }
+    }
+  }
+  
