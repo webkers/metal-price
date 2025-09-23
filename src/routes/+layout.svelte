@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { auth } from '$lib/stores/auth';
-	import { supabase } from '$lib/supabase';
+	import { supabase, SupabaseSessionManager } from '$lib/supabase';
 	import "../app.css";
 	import favicon from '$lib/assets/favicon.svg';
 
@@ -22,7 +22,18 @@
 				}
 			});
 
-			return () => subscription?.unsubscribe();
+			// 앱 전역 세션 건강성 검사 (15분마다)
+			const globalSessionCheck = setInterval(async () => {
+				const isValid = await SupabaseSessionManager.ensureValidSession();
+				if (!isValid) {
+					console.warn('전역 세션 검사: 세션 문제 감지 및 자동 복구 시도');
+				}
+			}, 15 * 60 * 1000); // 15분
+
+			return () => {
+				subscription?.unsubscribe();
+				clearInterval(globalSessionCheck);
+			};
 		} else {
 			console.warn('Supabase client not available in browser');
 		}

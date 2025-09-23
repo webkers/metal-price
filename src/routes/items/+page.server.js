@@ -5,19 +5,62 @@ export async function load({ locals }) {
 	const { supabase } = locals;
 
 	try {
-		// 고철 품목 목록 가져오기
-		const { data: items, error: itemsError } = await supabase
-			.from('items')
-			.select('*')
-			.order('created_at', { ascending: false });
+		console.log('Loading items from database...');
 
-		if (itemsError) {
-			console.error('Items load error:', itemsError);
+		// 고철 품목 목록과 금속 가격 정보를 병렬로 가져오기
+		const [itemsResponse, pricesResponse] = await Promise.all([
+			supabase
+				.from('items')
+				.select(`
+					id,
+					item_name,
+					description,
+					image_url,
+					composition,
+					margin_rate,
+					created_at,
+					updated_at,
+					is_active
+				`)
+				.eq('is_active', true)
+				.order('created_at', { ascending: false }),
+
+			supabase
+				.from('prices')
+				.select(`
+					id,
+					metal_name,
+					price_per_kg,
+					is_active,
+					updated_at
+				`)
+				.eq('is_active', true)
+				.order('updated_at', { ascending: false })
+		]);
+
+		if (itemsResponse.error) {
+			console.error('Items load error:', itemsResponse.error);
 			throw error(500, '품목 목록을 불러오는데 실패했습니다.');
 		}
 
+		if (pricesResponse.error) {
+			console.error('Prices load error:', pricesResponse.error);
+			throw error(500, '금속 가격을 불러오는데 실패했습니다.');
+		}
+
+		const items = itemsResponse.data || [];
+		const prices = pricesResponse.data || [];
+
+		console.log(`Items loaded: ${items.length} items`);
+		console.log(`Prices loaded: ${prices.length} prices`);
+		console.log('🔍 실제 가격 데이터:', prices);
+		if (pricesResponse.error) {
+			console.error('❌ Prices 로드 에러:', pricesResponse.error);
+		}
+
 		return {
-			items: items || [],
+			items,
+			prices,
 			meta: {
 				title: '고철 목록 - Metal Price',
 				description: '다양한 고철 품목을 확인하고 견적을 계산해보세요.'

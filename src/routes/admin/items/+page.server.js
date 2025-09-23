@@ -6,7 +6,7 @@ const ItemSchema = z.object({
 	item_name: z.string()
 		.min(1, '상품명을 입력해주세요')
 		.max(100, '상품명은 100자 이하여야 합니다')
-		.regex(/^[가-힣a-zA-Z0-9\s\(\)\-\.]+$/, '상품명에 사용할 수 없는 문자가 포함되어 있습니다'),
+		.regex(/^[가-힣a-zA-Z0-9\s\(\)\-\.\,\:\[\]\_]+$/, '상품명에 사용할 수 없는 문자가 포함되어 있습니다'),
 	description: z.string().optional(),
 	composition: z.record(z.number().positive('비율은 0보다 커야 합니다').max(1, '비율은 1 이하여야 합니다'))
 		.refine(
@@ -38,6 +38,7 @@ export async function load({ locals }) {
 				description,
 				image_url,
 				composition,
+				margin_rate,
 				estimated_value_per_kg,
 				is_active,
 				created_at,

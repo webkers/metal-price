@@ -109,12 +109,18 @@
 	<div class="max-w-md w-full space-y-8">
 		<!-- Logo & Title -->
 		<div class="text-center">
-			<div class="flex justify-center mb-4">
-				<div class="w-16 h-16 bg-gray-900 rounded-lg flex items-center justify-center">
-					<span class="text-2xl">⚗️</span>
+			<div class="flex justify-center mb-6">
+				<div class="w-20 h-20 bg-white rounded-xl flex items-center justify-center shadow-lg border border-gray-200 p-3">
+					<img
+						src="/nakyung_logo.png"
+						alt="나경산업 로고"
+						class="w-full h-full object-contain"
+						loading="lazy"
+					/>
 				</div>
 			</div>
-			<h2 class="text-3xl font-bold text-gray-900">Metal Price</h2>
+			<h2 class="text-3xl font-bold text-gray-900">(주)나경산업</h2>
+			<p class="mt-1 text-sm text-gray-600 font-medium">고철 견적 관리 시스템</p>
 			<p class="mt-2 text-sm text-gray-600">
 				{#if mode === 'login'}
 					계정에 로그인하세요

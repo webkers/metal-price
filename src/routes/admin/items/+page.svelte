@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { supabase } from '$lib/supabase.js';
 	import { onMount } from 'svelte';
+	import PriceCalculator from '$lib/components/PriceCalculator.svelte';
 
 	// 서버에서 전달받은 데이터
 	let { data } = $props();
@@ -14,6 +15,10 @@
 	let selectedFilter = $state('all');
 	let isSubmitting = $state(false);
 	let actionMessage = $state('');
+
+	// 견적 계산기 관련 상태
+	let showCalculator = $state(false);
+	let selectedItem = $state(null);
 
 	// 실시간 업데이트 구독
 	let subscription = $state(null);
@@ -139,6 +144,22 @@
 			form.submit();
 		}
 	}
+
+	// 견적 계산기 관련 함수
+	function openCalculator() {
+		selectedItem = null;
+		showCalculator = true;
+	}
+
+	function openCalculatorForItem(item) {
+		selectedItem = item;
+		showCalculator = true;
+	}
+
+	function closeCalculator() {
+		showCalculator = false;
+		selectedItem = null;
+	}
 </script>
 
 <svelte:head>
@@ -152,12 +173,24 @@
 			<h1 class="text-2xl font-bold notion-text-primary mb-2">상품 관리</h1>
 			<p class="notion-text-secondary">고철 상품을 관리하고 조회합니다.</p>
 		</div>
-		<a href="/admin/items/new">
-			<button class="notion-button flex items-center gap-2">
-				<span>+</span>
-				새 상품 등록
+		<div class="flex flex-col sm:flex-row gap-2">
+			<button
+				class="notion-button-secondary flex items-center justify-center gap-2"
+				onclick={openCalculator}
+				aria-label="견적 계산기 열기"
+			>
+				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+				</svg>
+				견적 계산
 			</button>
-		</a>
+			<a href="/admin/items/new">
+				<button class="notion-button flex items-center justify-center gap-2">
+					<span>+</span>
+					새 상품 등록
+				</button>
+			</a>
+		</div>
 	</div>
 
 	<!-- Search and Filter Bar -->
@@ -189,9 +222,13 @@
 		{#each filteredItems as item}
 			<div class="notion-card hover:shadow-md transition-shadow">
 				<!-- Image Placeholder -->
-				<div class="w-full h-48 bg-gray-100 rounded-md mb-4 flex items-center justify-center">
+				<div class="w-full h-48 bg-gray-100 rounded-md mb-4 flex items-center justify-center overflow-hidden">
 					{#if item.image_url}
-						<img src={item.image_url} alt={item.item_name} class="w-full h-full object-cover rounded-md" />
+						<img
+							src={item.image_url}
+							alt={item.item_name}
+							class="max-w-full max-h-full object-contain rounded-md"
+						/>
 					{:else}
 						<div class="text-gray-400 text-center">
 							<div class="text-4xl mb-2">📦</div>
@@ -249,6 +286,16 @@
 						<a href="/admin/items/{item.id}" class="flex-1">
 							<button class="notion-button-secondary w-full text-sm">수정</button>
 						</a>
+						<button
+							class="px-4 py-2 text-sm border border-blue-200 text-blue-600 hover:bg-blue-50 rounded-md transition-colors flex items-center justify-center gap-1"
+							onclick={() => openCalculatorForItem(item)}
+							aria-label="{item.item_name} 견적 계산"
+						>
+							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+							</svg>
+							계산
+						</button>
 						<button
 							class="px-4 py-2 text-sm border border-red-200 text-red-600 hover:bg-red-50 rounded-md transition-colors"
 							onclick={() => handleDeleteItem(item.id, item.item_name)}
@@ -313,3 +360,36 @@
 		</div>
 	{/if}
 </div>
+
+<!-- 견적 계산기 모달 -->
+{#if showCalculator}
+	<div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+		<div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+			<!-- 모달 헤더 -->
+			<div class="flex justify-between items-center p-6 border-b">
+				<div>
+					<h2 class="text-2xl font-bold text-gray-900">
+						{selectedItem ? selectedItem.item_name : '견적 계산기'}
+					</h2>
+					<p class="text-gray-600">
+						{selectedItem ? '선택된 상품의 견적을 계산합니다' : '등록된 고철 상품의 견적을 계산합니다'}
+					</p>
+				</div>
+				<button
+					class="p-2 hover:bg-gray-100 rounded-full transition-colors"
+					onclick={closeCalculator}
+					aria-label="견적 계산기 닫기"
+				>
+					<svg class="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+					</svg>
+				</button>
+			</div>
+
+			<!-- 계산기 내용 -->
+			<div class="p-6">
+				<PriceCalculator selectedItem={selectedItem} allItems={items} allPrices={prices} />
+			</div>
+		</div>
+	</div>
+{/if}

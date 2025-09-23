@@ -6,7 +6,7 @@ const PriceSchema = z.object({
 	metal_name: z.string()
 		.min(1, '금속명을 입력해주세요')
 		.max(50, '금속명은 50자 이하여야 합니다')
-		.regex(/^[가-힣a-zA-Z0-9\s]+$/, '금속명에 특수문자는 사용할 수 없습니다'),
+		.regex(/^[가-힣a-zA-Z0-9\s\(\)\-\.\,\:\[\]\_]+$/, '금속명에 사용할 수 없는 문자가 포함되어 있습니다'),
 	price_per_kg: z.number()
 		.positive('가격은 0보다 커야 합니다')
 		.max(1000000, '가격이 너무 높습니다')
@@ -129,11 +129,14 @@ export const actions = {
 			if (!validation.success) {
 				const errors = validation.error.errors;
 				return fail(400, {
-					error: errors[0].message,
+					error: errors[0]?.message || '입력 데이터가 유효하지 않습니다',
 					metal_name: metalName,
 					price_per_kg: priceStr,
 					fieldErrors: Object.fromEntries(
-						errors.map(err => [err.path[0], err.message])
+						errors.map(err => [
+							err.path && err.path.length > 0 ? err.path[0] : 'general',
+							err.message
+						])
 					)
 				});
 			}
@@ -216,9 +219,12 @@ export const actions = {
 			if (!validation.success) {
 				const errors = validation.error.errors;
 				return fail(400, {
-					error: errors[0].message,
+					error: errors[0]?.message || '입력 데이터가 유효하지 않습니다',
 					fieldErrors: Object.fromEntries(
-						errors.map(err => [err.path[0], err.message])
+						errors.map(err => [
+							err.path && err.path.length > 0 ? err.path[0] : 'general',
+							err.message
+						])
 					)
 				});
 			}

@@ -188,12 +188,17 @@
 			<!-- Logo/Brand -->
 			<div class="p-6 border-b border-base-200 bg-gradient-to-r from-primary/5 to-secondary/5">
 				<div class="flex items-center gap-3">
-					<div class="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
-						<span class="text-primary-content font-bold text-lg">⚗️</span>
+					<div class="w-12 h-12 bg-white rounded-lg flex items-center justify-center p-1.5 shadow-sm border border-primary/10">
+						<img
+							src="/nakyung_logo.png"
+							alt="나경산업 로고"
+							class="w-full h-full object-contain"
+							loading="lazy"
+						/>
 					</div>
 					<div>
-						<h1 class="text-xl font-bold text-primary">Metal Price</h1>
-						<p class="text-xs text-base-content/60">관리자 패널 v1.0</p>
+						<h1 class="text-xl font-bold text-primary">나경산업</h1>
+						<p class="text-xs text-base-content/60">고철 견적 관리 시스템</p>
 					</div>
 				</div>
 			</div>

@@ -1,16 +1,23 @@
 <script>
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
-	import { supabase } from '$lib/supabase.js';
+	import { supabase, SupabaseSessionManager } from '$lib/supabase.js';
 	import { onMount } from 'svelte';
+	import RatioCalculator from '$lib/components/RatioCalculator.svelte';
+
+	// 서버에서 전달받은 데이터
+	let { data } = $props();
+	let prices = $state(data.prices || []);
 
 	// 폼 상태 관리
 	let itemName = $state('');
 	let description = $state('');
 	let imageFile = $state(null);
 	let imageUrl = $state('');
+	let defaultWeight = $state(1.0); // 기본중량 (kg)
 	let metalComposition = $state([{ metalName: '', ratio: 0 }]);
 	let estimatedValue = $state(0);
+	let marginRate = $state(10); // 기본값 10%
 
 	// UI 상태
 	let isSubmitting = $state(false);
@@ -18,11 +25,28 @@
 	let availableMetals = $state([]);
 	let previewUrl = $state('');
 
+	// 비율 계산기 상태
+	let isCalculatorOpen = $state(false);
+	let currentCalculatorIndex = $state(-1);
+
 	// 금속 가격 데이터
 	let metalPrices = $state({});
 
+	// 서버 데이터로 금속 정보 초기화
+	$effect(() => {
+		if (prices.length > 0) {
+			metalPrices = Object.fromEntries(
+				prices.map(price => [price.metal_name, price.price_per_kg])
+			);
+			availableMetals = prices.map(price => price.metal_name);
+		}
+	});
+
 	onMount(async () => {
-		await loadMetalPrices();
+		// 서버 데이터가 없는 경우에만 클라이언트에서 로딩
+		if (prices.length === 0) {
+			await loadMetalPrices();
+		}
 	});
 
 	// 금속 가격 로드
@@ -57,9 +81,9 @@
 		}
 	}
 
-	// 예상 가치 계산
+	// 예상 가치 계산 (마진율 포함)
 	function calculateEstimatedValue() {
-		let total = 0;
+		let baseValue = 0;
 		const totalRatio = metalComposition.reduce((sum, comp) => sum + (parseFloat(comp.ratio) || 0), 0);
 
 		// 비율 합이 1을 초과하면 경고
@@ -72,10 +96,12 @@
 		metalComposition.forEach(comp => {
 			const price = metalPrices[comp.metalName] || 0;
 			const ratio = parseFloat(comp.ratio) || 0;
-			total += price * ratio;
+			baseValue += price * ratio;
 		});
 
-		estimatedValue = Math.round(total);
+		// 마진율 적용 (할인율로 작동): 최종가격 = 기본가격 × (1 - 마진율/100)
+		const margin = parseFloat(marginRate) || 0;
+		estimatedValue = Math.round(baseValue * (1 - margin / 100));
 	}
 
 	// 이미지 파일 선택 처리
@@ -121,6 +147,20 @@
 			newErrors.itemName = '상품명을 입력해주세요.';
 		}
 
+		// 마진율 검증
+		const margin = parseFloat(marginRate);
+		if (isNaN(margin) || margin < 0 || margin > 100) {
+			newErrors.marginRate = '할인율은 0% ~ 100% 사이의 값이어야 합니다.';
+		}
+
+		// 기본중량 검증
+		const weight = parseFloat(defaultWeight);
+		if (isNaN(weight) || weight <= 0) {
+			newErrors.defaultWeight = '기본중량은 0보다 큰 값이어야 합니다.';
+		} else if (weight > 10000) {
+			newErrors.defaultWeight = '기본중량은 10,000kg 이하여야 합니다.';
+		}
+
 		if (metalComposition.length === 0) {
 			newErrors.composition = '최소 하나의 금속 구성을 입력해주세요.';
 		}
@@ -145,56 +185,121 @@
 		return Object.keys(newErrors).length === 0;
 	}
 
-	// 폼 제출
+	// 폼 제출 (세션 관리 및 자동 재시도 포함)
 	async function handleSubmit() {
 		if (!validateForm()) return;
 
 		isSubmitting = true;
+		delete errors.submit; // 기존 에러 메시지 제거
 
 		try {
-			// 이미지 업로드
-			let uploadedImageUrl = '';
-			if (imageFile) {
-				uploadedImageUrl = await uploadImage();
+			// 세션 유효성 검사 및 자동 갱신
+			const sessionValid = await SupabaseSessionManager.ensureValidSession();
+			if (!sessionValid) {
+				errors.submit = '세션이 만료되었습니다. 다시 로그인해주세요.';
+				console.log('세션 만료로 인한 상품 등록 실패');
+				// 3초 후 로그인 페이지로 리다이렉트
+				setTimeout(() => {
+					goto('/login?redirectTo=/admin/items/new&error=session_expired');
+				}, 3000);
+				return;
 			}
 
-			// 구성 데이터 변환
-			const composition = {};
-			metalComposition.forEach(comp => {
-				if (comp.metalName && comp.ratio > 0) {
-					composition[comp.metalName] = parseFloat(comp.ratio);
-				}
-			});
+			// 재시도 메커니즘을 사용한 상품 등록 operation
+			const { data: insertResult, error: insertError } = await SupabaseSessionManager.withRetry(
+				async () => {
+					// 이미지 업로드
+					let uploadedImageUrl = '';
+					if (imageFile) {
+						uploadedImageUrl = await uploadImage();
+					}
 
-			// 상품 데이터 생성
-			const { data, error } = await supabase
-				.from('items')
-				.insert({
-					item_name: itemName.trim(),
-					description: description.trim() || null,
-					image_url: uploadedImageUrl || null,
-					composition
-				})
-				.select()
-				.single();
+					// 구성 데이터 변환
+					const composition = {};
+					metalComposition.forEach(comp => {
+						if (comp.metalName && comp.ratio > 0) {
+							composition[comp.metalName] = parseFloat(comp.ratio);
+						}
+					});
 
-			if (error) throw error;
+					// 상품 데이터 생성
+					const { data, error } = await supabase
+						.from('items')
+						.insert({
+							item_name: itemName.trim(),
+							description: description.trim() || null,
+							image_url: uploadedImageUrl || null,
+							composition,
+							margin_rate: parseFloat(marginRate) / 100 // 퍼센트를 소수점으로 변환
+						})
+						.select()
+						.single();
+
+					if (error) throw error;
+					return data;
+				},
+				3 // 최대 3회 재시도
+			);
+
+			if (insertError) {
+				throw insertError;
+			}
+
+			console.log('✅ 상품 등록 성공:', insertResult);
 
 			// 성공 시 목록 페이지로 이동
 			await goto('/admin/items');
 
 		} catch (error) {
-			console.error('상품 등록 실패:', error);
-			errors.submit = '상품 등록에 실패했습니다. 다시 시도해주세요.';
+			console.error('💥 상품 등록 실패:', error);
+
+			// 에러 타입별 차별화된 처리
+			if (error.message?.includes('JWT') ||
+				error.message?.includes('session') ||
+				error.message?.includes('401') ||
+				error.code === 401) {
+				errors.submit = '로그인 세션이 만료되었습니다. 다시 로그인해주세요.';
+				setTimeout(() => {
+					goto('/login?redirectTo=/admin/items/new&error=session_expired');
+				}, 3000);
+			} else if (error.message?.includes('403') || error.code === 403) {
+				errors.submit = '권한이 없습니다. 관리자 권한을 확인해주세요.';
+			} else if (error.message?.includes('network') || error.message?.includes('fetch')) {
+				errors.submit = '네트워크 연결을 확인해주세요. 잠시 후 다시 시도해주세요.';
+			} else {
+				errors.submit = `상품 등록에 실패했습니다: ${error.message || '알 수 없는 오류'}`;
+			}
 		} finally {
 			isSubmitting = false;
 		}
 	}
 
-	// 금속 구성 변경시 예상 가치 재계산
+	// 금속 구성 또는 마진율 변경시 예상 가치 재계산
 	$effect(() => {
 		calculateEstimatedValue();
 	});
+
+	// 마진율 변경시에도 예상 가치 재계산
+	$effect(() => {
+		if (marginRate !== undefined) {
+			calculateEstimatedValue();
+		}
+	});
+
+	// 비율 계산기 관련 함수
+	function openCalculator(index) {
+		currentCalculatorIndex = index;
+		isCalculatorOpen = true;
+	}
+
+	function applyCalculatedRatio(ratio) {
+		if (currentCalculatorIndex >= 0) {
+			metalComposition[currentCalculatorIndex].ratio = ratio;
+			calculateEstimatedValue();
+		}
+		// 다이얼로그는 RatioCalculator 컴포넌트 내부에서 자동으로 닫힘
+		currentCalculatorIndex = -1;
+	}
 </script>
 
 <svelte:head>
@@ -253,6 +358,59 @@
 						rows="3"
 						class="w-full px-4 py-2 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
 					></textarea>
+				</div>
+
+				<!-- 마진율 -->
+				<div class="lg:col-span-1">
+					<label for="marginRate" class="block text-sm font-medium notion-text-secondary mb-2">
+						마진율 (%) <span class="text-red-500">*</span>
+					</label>
+					<div class="relative">
+						<input
+							type="number"
+							id="marginRate"
+							bind:value={marginRate}
+							min="0"
+							max="100"
+							step="0.1"
+							placeholder="10.0"
+							class="w-full px-4 py-2 pr-8 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+							class:border-red-500={errors.marginRate}
+						/>
+						<span class="absolute right-3 top-2 notion-text-tertiary text-sm">%</span>
+					</div>
+					{#if errors.marginRate}
+						<p class="mt-1 text-sm text-red-600">{errors.marginRate}</p>
+					{:else}
+						<p class="mt-1 text-xs notion-text-tertiary">견적 가격에서 차감될 할인율입니다.</p>
+					{/if}
+				</div>
+
+				<!-- 기본중량 -->
+				<div class="lg:col-span-1">
+					<label for="defaultWeight" class="block text-sm font-medium notion-text-secondary mb-2">
+						기본중량 (kg) <span class="text-red-500">*</span>
+					</label>
+					<div class="relative">
+						<input
+							type="number"
+							id="defaultWeight"
+							name="default_weight"
+							bind:value={defaultWeight}
+							min="0.001"
+							max="10000"
+							step="0.001"
+							placeholder="1.000"
+							class="w-full px-4 py-2 pr-8 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+							class:border-red-500={errors.defaultWeight}
+						/>
+						<span class="absolute right-3 top-2 notion-text-tertiary text-sm">kg</span>
+					</div>
+					{#if errors.defaultWeight}
+						<p class="mt-1 text-sm text-red-600">{errors.defaultWeight}</p>
+					{:else}
+						<p class="mt-1 text-xs notion-text-tertiary">견적 계산시 기본으로 사용될 무게입니다.</p>
+					{/if}
 				</div>
 
 				<!-- 이미지 업로드 -->
@@ -324,16 +482,29 @@
 							<label class="block text-sm font-medium notion-text-secondary mb-1">
 								비율 (0.0 ~ 1.0)
 							</label>
-							<input
-								type="number"
-								step="0.001"
-								min="0"
-								max="1"
-								bind:value={comp.ratio}
-								placeholder="0.700"
-								class="w-full px-3 py-2 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-								class:border-red-500={errors[`ratio_${index}`]}
-							/>
+							<div class="flex items-center gap-2">
+								<input
+									type="number"
+									step="0.001"
+									min="0"
+									max="1"
+									bind:value={comp.ratio}
+									placeholder="0.700"
+									class="flex-1 px-3 py-2 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+									class:border-red-500={errors[`ratio_${index}`]}
+								/>
+								<button
+									type="button"
+									on:click={() => openCalculator(index)}
+									class="flex items-center justify-center w-8 h-8 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-md transition-colors"
+									aria-label="비율 계산기 열기"
+									title="비율 계산기"
+								>
+									<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+									</svg>
+								</button>
+							</div>
 							{#if errors[`ratio_${index}`]}
 								<p class="mt-1 text-xs text-red-600">{errors[`ratio_${index}`]}</p>
 							{/if}
@@ -375,8 +546,25 @@
 							{(metalComposition.reduce((sum, comp) => sum + (parseFloat(comp.ratio) || 0), 0)).toFixed(3)}
 						</span>
 					</div>
+					<div class="flex justify-between items-center mb-2">
+						<span class="text-sm font-medium text-blue-900">기본 kg당 가치:</span>
+						<span class="text-sm text-blue-900">
+							{new Intl.NumberFormat('ko-KR', { style: 'currency', currency: 'KRW' }).format(
+								Math.round(metalComposition.reduce((total, comp) => {
+									const price = metalPrices[comp.metalName] || 0;
+									const ratio = parseFloat(comp.ratio) || 0;
+									return total + (price * ratio);
+								}, 0))
+							)}
+						</span>
+					</div>
+					<div class="flex justify-between items-center mb-2">
+						<span class="text-sm font-medium text-blue-900">적용 할인율:</span>
+						<span class="text-sm text-blue-900">{parseFloat(marginRate) || 0}%</span>
+					</div>
+					<hr class="my-2 border-blue-300" />
 					<div class="flex justify-between items-center">
-						<span class="text-sm font-medium text-blue-900">예상 kg당 가치:</span>
+						<span class="text-sm font-medium text-blue-900">최종 kg당 가치:</span>
 						<span class="text-lg font-bold text-blue-900">
 							{new Intl.NumberFormat('ko-KR', { style: 'currency', currency: 'KRW' }).format(estimatedValue)}
 						</span>
@@ -413,4 +601,10 @@
 			</button>
 		</div>
 	</form>
+
+	<!-- 비율 계산기 모달 -->
+	<RatioCalculator
+		bind:isOpen={isCalculatorOpen}
+		onApply={applyCalculatedRatio}
+	/>
 </div>

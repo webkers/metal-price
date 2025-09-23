@@ -6,7 +6,7 @@ const ItemUpdateSchema = z.object({
 	item_name: z.string()
 		.min(1, '상품명을 입력해주세요')
 		.max(100, '상품명은 100자 이하여야 합니다')
-		.regex(/^[가-힣a-zA-Z0-9\s\(\)\-\.]+$/, '상품명에 사용할 수 없는 문자가 포함되어 있습니다'),
+		.regex(/^[가-힣a-zA-Z0-9\s\(\)\-\.\,\:\[\]\_]+$/, '상품명에 사용할 수 없는 문자가 포함되어 있습니다'),
 	description: z.string().optional(),
 	composition: z.record(z.string(), z.number().positive('비율은 0보다 커야 합니다').max(1, '비율은 1 이하여야 합니다'))
 		.refine(
@@ -40,6 +40,8 @@ export async function load({ locals, params }) {
 				description,
 				image_url,
 				composition,
+				margin_rate,
+				default_weight,
 				estimated_value_per_kg,
 				is_active,
 				created_at,
@@ -103,11 +105,15 @@ export const actions = {
 			const itemName = formData.get('item_name')?.toString().trim();
 			const description = formData.get('description')?.toString().trim();
 			const compositionData = formData.get('composition')?.toString();
+			const marginRateStr = formData.get('margin_rate')?.toString();
+			const defaultWeightStr = formData.get('default_weight')?.toString();
 
 			console.log('Form data received:', {
 				itemName,
 				description,
-				compositionData
+				compositionData,
+				marginRateStr,
+				defaultWeightStr
 			});
 
 			if (!itemName) {
@@ -126,6 +132,24 @@ export const actions = {
 				}
 			}
 
+			// 마진율 파싱 및 검증
+			let marginRate = 0;
+			if (marginRateStr) {
+				marginRate = parseFloat(marginRateStr);
+				if (isNaN(marginRate) || marginRate < 0 || marginRate > 1) {
+					return fail(400, { error: '마진율은 0.0000 ~ 1.0000 사이의 값이어야 합니다' });
+				}
+			}
+
+			// 기본중량 파싱 및 검증
+			let defaultWeight = 1.0;
+			if (defaultWeightStr) {
+				defaultWeight = parseFloat(defaultWeightStr);
+				if (isNaN(defaultWeight) || defaultWeight <= 0 || defaultWeight > 10000) {
+					return fail(400, { error: '기본중량은 0보다 크고 10,000kg 이하여야 합니다' });
+				}
+			}
+
 			// 입력 검증
 			const validation = ItemUpdateSchema.safeParse({
 				item_name: itemName,
@@ -135,8 +159,15 @@ export const actions = {
 
 			if (!validation.success) {
 				console.log('Validation error:', validation.error);
+				const errors = validation.error.errors || validation.error.issues || [];
 				return fail(400, {
-					error: validation.error.issues?.[0]?.message || '입력 데이터가 유효하지 않습니다'
+					error: errors[0]?.message || '입력 데이터가 유효하지 않습니다',
+					fieldErrors: Object.fromEntries(
+						errors.map(err => [
+							err.path && err.path.length > 0 ? err.path[0] : 'general',
+							err.message
+						])
+					)
 				});
 			}
 
@@ -199,6 +230,8 @@ export const actions = {
 				item_name: itemName,
 				description: description || null,
 				composition,
+				margin_rate: marginRate,
+				default_weight: defaultWeight,
 				updated_by: user.id
 			};
 

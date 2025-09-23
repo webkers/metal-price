@@ -1,116 +1,211 @@
 <script>
-	// Simple main page content
-	let metalPrices = [
-		{ name: '구리', price: 8500, change: '+2.3%' },
-		{ name: '철', price: 450, change: '-1.2%' },
-		{ name: '알루미늄', price: 2200, change: '+0.8%' },
-		{ name: '납', price: 2800, change: '+3.1%' }
-	];
+	import PriceCalculator from '$lib/components/PriceCalculator.svelte';
+	import MobileMenu from '$lib/components/MobileMenu.svelte';
 
-	function formatPrice(price) {
-		return new Intl.NumberFormat('ko-KR', {
-			style: 'currency',
-			currency: 'KRW',
-			minimumFractionDigits: 0
-		}).format(price);
-	}
+	let mobileMenuOpen = $state(false);
 
-	function getChangeColor(change) {
-		if (change.startsWith('+')) return 'text-green-600';
-		if (change.startsWith('-')) return 'text-red-500';
-		return 'notion-text-secondary';
+	function toggleMobileMenu() {
+		mobileMenuOpen = !mobileMenuOpen;
 	}
 </script>
 
 <svelte:head>
-	<title>Metal Price - 고철 가격 견적</title>
+	<title>NK 나경산업 - 고철 가격 견적 시스템</title>
+	<meta name="description" content="NK 나경산업의 전문적인 고철 가격 견적 시스템으로 정확하고 신뢰할 수 있는 견적을 받아보세요." />
 </svelte:head>
 
-<div class="min-h-screen">
+<div class="min-h-screen bg-gray-50">
 	<!-- Header -->
-	<header class="notion-bg border-b notion-border">
+	<header class="bg-white shadow-sm border-b border-gray-200 sticky top-0 z-50">
 		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-			<div class="flex justify-between items-center h-16">
-				<div class="flex items-center gap-3">
-					<div class="text-2xl">⚡</div>
-					<h1 class="text-xl font-bold notion-text-primary">Metal Price</h1>
+			<div class="flex justify-between items-center h-20">
+				<!-- Logo & Company Name -->
+				<div class="flex items-center gap-4">
+					<div class="flex items-center">
+						<img
+							src="/nakyung_logo.png"
+							alt="나경산업 로고"
+							class="h-10 sm:h-12 w-auto mr-2 sm:mr-3 object-contain"
+							loading="lazy"
+						/>
+						<div class="text-slate-600">
+							<div class="text-base sm:text-lg font-bold text-slate-800 leading-tight">(주)나경산업</div>
+							<div class="text-xs text-slate-500 font-medium tracking-wide hidden sm:block">NAKYUNG INDUSTRIAL</div>
+						</div>
+					</div>
 				</div>
-				<nav class="flex items-center gap-6">
-					<a href="/" class="notion-text-secondary hover:notion-text-primary transition-colors">홈</a>
-					<a href="/items" class="notion-text-secondary hover:notion-text-primary transition-colors">상품 목록</a>
-					<a href="/admin" class="notion-button text-sm">관리자</a>
+
+				<!-- Navigation -->
+				<nav class="hidden md:flex items-center gap-8">
+					<a href="/" class="text-slate-700 hover:text-blue-600 font-medium transition-colors">홈</a>
+					<a href="/items" class="text-slate-700 hover:text-blue-600 font-medium transition-colors">제품 목록</a>
+					<a href="/about" class="text-slate-700 hover:text-blue-600 font-medium transition-colors">회사소개</a>
+					<a href="/contact" class="text-slate-700 hover:text-blue-600 font-medium transition-colors">문의</a>
+					<a href="/admin" class="bg-slate-800 text-white px-4 py-2 rounded-lg hover:bg-slate-700 transition-colors">관리자</a>
 				</nav>
+
+				<!-- Mobile Menu Button -->
+				<button
+					onclick={toggleMobileMenu}
+					class="md:hidden p-2 rounded-lg hover:bg-gray-100"
+				>
+					<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+					</svg>
+				</button>
 			</div>
 		</div>
 	</header>
 
-	<!-- Main Content -->
-	<main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-		<!-- Hero Section -->
-		<div class="text-center mb-12">
-			<h1 class="text-4xl font-bold notion-text-primary mb-4">고철 가격 견적 시스템</h1>
-			<p class="text-lg notion-text-secondary max-w-2xl mx-auto">
-				정확하고 투명한 고철 가격 정보로 합리적인 거래를 도와드립니다.
-			</p>
-		</div>
-
-		<!-- Price Cards -->
-		<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
-			{#each metalPrices as metal}
-				<div class="notion-card text-center">
-					<h3 class="notion-text-secondary text-sm font-medium mb-2">{metal.name}</h3>
-					<p class="text-2xl font-bold notion-text-primary mb-1">{formatPrice(metal.price)}</p>
-					<p class="text-sm {getChangeColor(metal.change)}">{metal.change}</p>
+	<!-- Hero Section -->
+	<section class="relative bg-gradient-to-br from-slate-900 via-slate-800 to-blue-900 text-white py-20 lg:py-32">
+		<div class="absolute inset-0 bg-black/20"></div>
+		<div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+			<div class="text-center">
+				<h1 class="text-4xl md:text-6xl font-bold mb-6 leading-tight">
+					<span class="block">고철 산업의</span>
+					<span class="text-sky-400">신뢰할 수 있는 파트너</span>
+				</h1>
+				<p class="text-xl md:text-2xl text-slate-300 mb-8 max-w-3xl mx-auto leading-relaxed">
+					40년의 경험과 노하우로 정확하고 투명한 고철 가격 견적을 제공합니다
+				</p>
+				<div class="flex flex-col sm:flex-row gap-4 justify-center">
+					<a href="#calculator" class="bg-sky-500 hover:bg-sky-600 text-white px-8 py-4 rounded-xl font-semibold text-lg transition-colors shadow-lg">
+						견적 계산하기
+					</a>
+					<a href="/items" class="border-2 border-white text-white hover:bg-white hover:text-slate-900 px-8 py-4 rounded-xl font-semibold text-lg transition-colors">
+						제품 둘러보기
+					</a>
 				</div>
-			{/each}
+			</div>
 		</div>
 
-		<!-- Call to Action -->
-		<div class="notion-card text-center max-w-2xl mx-auto">
-			<h2 class="text-2xl font-semibold notion-text-primary mb-4">견적 받아보기</h2>
-			<p class="notion-text-secondary mb-6">
-				보유하고 있는 고철의 종류와 무게를 입력하여 실시간 견적을 확인해보세요.
+		<!-- Decorative Elements -->
+		<div class="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-gray-50 to-transparent"></div>
+	</section>
+
+	<!-- Features Section -->
+	<section class="py-16 lg:py-20">
+		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+			<div class="text-center mb-16">
+				<h2 class="text-3xl md:text-4xl font-bold text-slate-900 mb-4">왜 NK 나경산업인가?</h2>
+				<p class="text-xl text-slate-600 max-w-2xl mx-auto">
+					고철 산업 전문 기업으로서 정확성과 신뢰성을 바탕으로 최고의 서비스를 제공합니다
+				</p>
+			</div>
+
+			<div class="grid md:grid-cols-3 gap-8">
+				<div class="text-center p-8 rounded-2xl bg-white shadow-sm hover:shadow-lg transition-shadow">
+					<div class="w-16 h-16 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-6 text-2xl">
+						📊
+					</div>
+					<h3 class="text-xl font-bold text-slate-900 mb-4">정확한 견적</h3>
+					<p class="text-slate-600 leading-relaxed">
+						실시간 시장 가격을 반영한 정확하고 투명한 견적을 제공합니다
+					</p>
+				</div>
+
+				<div class="text-center p-8 rounded-2xl bg-white shadow-sm hover:shadow-lg transition-shadow">
+					<div class="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-6 text-2xl">
+						🏭
+					</div>
+					<h3 class="text-xl font-bold text-slate-900 mb-4">40년 경험</h3>
+					<p class="text-slate-600 leading-relaxed">
+						오랜 경험과 전문성으로 고객의 다양한 요구사항에 맞춤형 서비스를 제공합니다
+					</p>
+				</div>
+
+				<div class="text-center p-8 rounded-2xl bg-white shadow-sm hover:shadow-lg transition-shadow">
+					<div class="w-16 h-16 bg-purple-100 text-purple-600 rounded-full flex items-center justify-center mx-auto mb-6 text-2xl">
+						🤝
+					</div>
+					<h3 class="text-xl font-bold text-slate-900 mb-4">신뢰성</h3>
+					<p class="text-slate-600 leading-relaxed">
+						공정하고 투명한 거래를 통해 고객과의 신뢰 관계를 구축해왔습니다
+					</p>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!-- Calculator Section -->
+	<section id="calculator" class="py-16 lg:py-20 bg-white">
+		<div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+			<div class="text-center mb-12">
+				<h2 class="text-3xl md:text-4xl font-bold text-slate-900 mb-4">고철 가격 견적 계산</h2>
+				<p class="text-xl text-slate-600 max-w-2xl mx-auto">
+					보유하신 고철의 종류와 무게를 입력하여 실시간 견적을 확인하세요
+				</p>
+			</div>
+
+			<div class="bg-gray-50 rounded-2xl p-8 shadow-sm">
+				<PriceCalculator />
+			</div>
+		</div>
+	</section>
+
+	<!-- CTA Section -->
+	<section class="py-16 lg:py-20 bg-gradient-to-r from-slate-800 to-blue-900 text-white">
+		<div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+			<h2 class="text-3xl md:text-4xl font-bold mb-6">더 자세한 정보가 필요하신가요?</h2>
+			<p class="text-xl text-slate-300 mb-8 max-w-2xl mx-auto">
+				전체 고철 제품 목록을 확인하거나 직접 문의해주세요
 			</p>
 			<div class="flex flex-col sm:flex-row gap-4 justify-center">
-				<button class="notion-button px-6 py-3">견적 계산하기</button>
-				<button class="notion-button-secondary px-6 py-3">상품 둘러보기</button>
+				<a href="/items" class="bg-white text-slate-900 hover:bg-gray-100 px-8 py-4 rounded-xl font-semibold text-lg transition-colors">
+					전체 제품 목록 보기
+				</a>
+				<a href="/contact" class="border-2 border-white text-white hover:bg-white hover:text-slate-900 px-8 py-4 rounded-xl font-semibold text-lg transition-colors">
+					문의하기
+				</a>
 			</div>
 		</div>
-
-		<!-- Features Grid -->
-		<div class="grid grid-cols-1 md:grid-cols-3 gap-8 mt-16">
-			<div class="text-center">
-				<div class="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
-					<span class="text-2xl">📊</span>
-				</div>
-				<h3 class="text-lg font-semibold notion-text-primary mb-2">실시간 가격</h3>
-				<p class="notion-text-secondary">시장 변동을 반영한 최신 금속 가격 정보</p>
-			</div>
-			<div class="text-center">
-				<div class="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
-					<span class="text-2xl">⚡</span>
-				</div>
-				<h3 class="text-lg font-semibold notion-text-primary mb-2">빠른 견적</h3>
-				<p class="notion-text-secondary">몇 초 만에 정확한 고철 가격 견적 확인</p>
-			</div>
-			<div class="text-center">
-				<div class="w-16 h-16 bg-purple-100 rounded-full flex items-center justify-center mx-auto mb-4">
-					<span class="text-2xl">🔒</span>
-				</div>
-				<h3 class="text-lg font-semibold notion-text-primary mb-2">투명한 거래</h3>
-				<p class="notion-text-secondary">명확하고 투명한 가격 산정 방식</p>
-			</div>
-		</div>
-	</main>
+	</section>
 
 	<!-- Footer -->
-	<footer class="mt-20 py-8 border-t notion-border">
+	<footer class="bg-slate-900 text-white py-12">
 		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-			<div class="text-center">
-				<p class="notion-text-tertiary text-sm">
-					© 2024 Metal Price. All rights reserved.
+			<div class="grid md:grid-cols-3 gap-8 mb-8">
+				<div>
+					<div class="flex items-center gap-2 mb-4">
+						<div class="text-2xl font-bold">NK</div>
+						<div>
+							<div class="text-sm font-medium">(주)나경산업</div>
+							<div class="text-xs text-slate-400">NAKYUNG INDUSTRIAL</div>
+						</div>
+					</div>
+					<p class="text-slate-400 leading-relaxed">
+						고철 산업 전문 기업으로 40년간 신뢰받는 파트너로 함께해왔습니다.
+					</p>
+				</div>
+
+				<div>
+					<h4 class="font-semibold mb-4">서비스</h4>
+					<ul class="space-y-2 text-slate-400">
+						<li><a href="/items" class="hover:text-white transition-colors">고철 제품</a></li>
+						<li><a href="#calculator" class="hover:text-white transition-colors">가격 견적</a></li>
+						<li><a href="/about" class="hover:text-white transition-colors">회사소개</a></li>
+					</ul>
+				</div>
+
+				<div>
+					<h4 class="font-semibold mb-4">연락처</h4>
+					<ul class="space-y-2 text-slate-400">
+						<li>전화: 02-1234-5678</li>
+						<li>팩스: 02-1234-5679</li>
+						<li>이메일: info@nakyung.co.kr</li>
+					</ul>
+				</div>
+			</div>
+
+			<div class="border-t border-slate-700 pt-8 text-center">
+				<p class="text-slate-400">
+					© 2024 NK (주)나경산업. All rights reserved.
 				</p>
 			</div>
 		</div>
 	</footer>
+
+	<!-- Mobile Menu -->
+	<MobileMenu bind:isOpen={mobileMenuOpen} />
 </div>

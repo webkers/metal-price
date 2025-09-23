@@ -13,6 +13,10 @@ function createAuthStore() {
 		error: null
 	});
 
+	// 자동 토큰 갱신 타이머
+	let tokenCheckInterval = null;
+	let visibilityHandler = null;
+
 	return {
 		subscribe,
 
@@ -62,6 +66,8 @@ function createAuthStore() {
 
 				// Auth 상태 변경 리스너 (onAuthStateChange의 session은 검증된 데이터)
 				const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+					console.log('🔄 [AUTH_STORE] Auth 상태 변경:', event, session?.user?.email || 'no user');
+
 					if (session?.user) {
 						const profile = await this.fetchProfile(session.user.id);
 						set({
@@ -70,17 +76,41 @@ function createAuthStore() {
 							loading: false,
 							error: null
 						});
-					} else {
+					} else if (event === 'SIGNED_OUT') {
+						// 명시적 로그아웃만 처리
+						console.log('🚪 [AUTH_STORE] 사용자 로그아웃');
 						set({
 							user: null,
 							profile: null,
 							loading: false,
 							error: null
 						});
+					} else if (event === 'TOKEN_REFRESHED') {
+						// 토큰 갱신 성공 - 세션 정보로 상태 업데이트
+						console.log('✅ [AUTH_STORE] 토큰 갱신 완료');
+						if (session?.user) {
+							const profile = await this.fetchProfile(session.user.id);
+							set({
+								user: session.user,
+								profile,
+								loading: false,
+								error: null
+							});
+						}
 					}
 				});
 
-				return () => subscription?.unsubscribe();
+				// 자동 토큰 갱신 시작 (3분마다 체크)
+				this.startTokenRefreshInterval();
+
+				// 페이지 활성화 시 토큰 체크
+				this.setupVisibilityListener();
+
+				return () => {
+					subscription?.unsubscribe();
+					this.stopTokenRefreshInterval();
+					this.removeVisibilityListener();
+				};
 			} catch (error) {
 				console.error('Auth initialization error:', error);
 
@@ -296,6 +326,9 @@ function createAuthStore() {
 				const { error } = await supabase.auth.signOut();
 				if (error) throw error;
 
+				// 자동 갱신 중지
+				this.stopTokenRefreshInterval();
+
 				set({
 					user: null,
 					profile: null,
@@ -412,6 +445,128 @@ function createAuthStore() {
 		},
 
 		/**
+		 * 토큰 갱신 (수동 호출 가능)
+		 */
+		async refreshSession() {
+			if (!supabase) return { error: new Error('Supabase client not available') };
+
+			try {
+				console.log('🔄 [AUTH_STORE] 세션 갱신 시도');
+				const { data, error } = await supabase.auth.refreshSession();
+
+				if (error) {
+					console.error('❌ [AUTH_STORE] 세션 갱신 실패:', error.message);
+					throw error;
+				}
+
+				console.log('✅ [AUTH_STORE] 세션 갱신 성공:', {
+					hasUser: !!data.user,
+					hasSession: !!data.session
+				});
+
+				// 갱신된 세션으로 상태 업데이트
+				if (data.user && data.session) {
+					const profile = await this.fetchProfile(data.user.id);
+					set({
+						user: data.user,
+						profile,
+						loading: false,
+						error: null
+					});
+				}
+
+				return { data, error: null };
+			} catch (error) {
+				console.error('💥 [AUTH_STORE] 세션 갱신 중 오류:', error.message);
+				return { data: null, error };
+			}
+		},
+
+		/**
+		 * 토큰 만료 체크 및 자동 갱신
+		 */
+		async checkAndRefreshToken() {
+			if (!supabase) return false;
+
+			try {
+				const { data: { session }, error } = await supabase.auth.getSession();
+
+				if (error || !session) {
+					console.log('🔍 [AUTH_STORE] 세션 없음 또는 오류');
+					return false;
+				}
+
+				// 토큰 만료 5분 전에 갱신
+				const expiresAt = session.expires_at * 1000; // 밀리초로 변환
+				const fiveMinutesFromNow = Date.now() + (5 * 60 * 1000);
+
+				if (expiresAt <= fiveMinutesFromNow) {
+					console.log('⏰ [AUTH_STORE] 토큰이 곧 만료됩니다, 자동 갱신 시도');
+					const result = await this.refreshSession();
+					return result.error === null;
+				}
+
+				return true; // 토큰이 유효함
+			} catch (error) {
+				console.error('💥 [AUTH_STORE] 토큰 체크 중 오류:', error.message);
+				return false;
+			}
+		},
+
+		/**
+		 * 자동 토큰 갱신 시작
+		 */
+		startTokenRefreshInterval() {
+			if (!browser || tokenCheckInterval) return;
+
+			console.log('🔄 [AUTH_STORE] 자동 토큰 갱신 시작 (3분 간격)');
+
+			// 3분마다 토큰 체크 및 갱신
+			tokenCheckInterval = setInterval(async () => {
+				await this.checkAndRefreshToken();
+			}, 3 * 60 * 1000);
+		},
+
+		/**
+		 * 자동 토큰 갱신 중지
+		 */
+		stopTokenRefreshInterval() {
+			if (tokenCheckInterval) {
+				console.log('⏹️ [AUTH_STORE] 자동 토큰 갱신 중지');
+				clearInterval(tokenCheckInterval);
+				tokenCheckInterval = null;
+			}
+		},
+
+		/**
+		 * 페이지 활성화 시 토큰 체크 설정
+		 */
+		setupVisibilityListener() {
+			if (!browser || visibilityHandler) return;
+
+			visibilityHandler = async () => {
+				if (!document.hidden) {
+					console.log('👁️ [AUTH_STORE] 페이지 활성화, 토큰 상태 체크');
+					await this.checkAndRefreshToken();
+				}
+			};
+
+			document.addEventListener('visibilitychange', visibilityHandler);
+			window.addEventListener('focus', visibilityHandler);
+		},
+
+		/**
+		 * 페이지 활성화 리스너 제거
+		 */
+		removeVisibilityListener() {
+			if (visibilityHandler) {
+				document.removeEventListener('visibilitychange', visibilityHandler);
+				window.removeEventListener('focus', visibilityHandler);
+				visibilityHandler = null;
+			}
+		},
+
+		/**
 		 * 회원 탈퇴
 		 */
 		async deleteAccount() {
@@ -425,6 +580,9 @@ function createAuthStore() {
 				const { error } = await supabase.rpc('delete_user');
 
 				if (error) throw error;
+
+				// 자동 갱신 중지
+				this.stopTokenRefreshInterval();
 
 				set({
 					user: null,
