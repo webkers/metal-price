@@ -30,41 +30,54 @@ export async function load({ locals }) {
 
 	try {
 		// 상품 데이터 로드
-		const { data: items, error: itemsError } = await supabase
-			.from('items')
-			.select(`
-				id,
-				item_name,
-				description,
-				image_url,
-				composition,
-				margin_rate,
-				estimated_value_per_kg,
-				is_active,
-				created_at,
-				updated_at
-			`)
-			.eq('is_active', true)
-			.order('created_at', { ascending: false });
+    const { data: items, error: itemsError } = await supabase
+        .from('items')
+        .select(`
+            id,
+            item_name,
+            description,
+            image_url,
+            composition,
+            margin_rate,
+            category_id,
+            estimated_value_per_kg,
+            is_active,
+            created_at,
+            updated_at
+        `)
+        .eq('is_active', true)
+        .order('created_at', { ascending: false });
 
 		if (itemsError) {
 			console.error('Items load error:', itemsError);
 			throw error(500, '상품 데이터를 불러오는데 실패했습니다');
 		}
 
-		// 금속 가격 데이터도 함께 로드 (클라이언트에서 사용)
-		const { data: prices, error: pricesError } = await supabase
-			.from('prices')
-			.select('metal_name, price_per_kg')
-			.eq('is_active', true);
+    		// 금속 가격 데이터도 함께 로드 (클라이언트에서 사용)
+    	const { data: prices, error: pricesError } = await supabase
+        .from('prices')
+        .select('metal_name, price_per_kg')
+        .eq('is_active', true);
 
 		if (pricesError) {
 			console.error('Prices load error:', pricesError);
 			// 가격 로드 실패는 치명적이지 않음
 		}
 
-		// 통계 계산
-		const stats = {
+
+			// 카테고리 로드 (필터/표시용)
+			const { data: categories, error: categoriesError } = await supabase
+				.from('categories')
+				.select('id, name, sort_order, is_active')
+				.eq('is_active', true)
+				.order('sort_order', { ascending: true });
+
+			if (categoriesError) {
+				console.error('Categories load error:', categoriesError);
+			}
+
+			// 통계 계산
+			const stats = {
 			total_items: items?.length || 0,
 			avg_value: items?.length > 0
 				? Math.round(items.reduce((sum, item) => sum + (Number(item.estimated_value_per_kg) || 0), 0) / items.length)
@@ -75,19 +88,20 @@ export async function load({ locals }) {
 			total_metals: prices?.length || 0
 		};
 
-		return {
-			items: items || [],
-			prices: prices || [],
-			stats,
-			meta: {
-				title: '상품 관리 - Metal Price Admin',
-				description: '고철 상품을 관리하고 조회합니다.'
-			}
+    return {
+        items: items || [],
+        prices: prices || [],
+        categories: categories || [],
+        stats,
+        meta: {
+            title: '상품 관리 - Metal Price Admin',
+            description: '고철 상품을 관리하고 조회합니다.'
+        }
 		};
-	} catch (err) {
-		console.error('Page load error:', err);
-		throw error(500, '페이지를 불러오는데 실패했습니다');
-	}
+		} catch (err) {
+			console.error('Page load error:', err);
+			throw error(500, '페이지를 불러오는데 실패했습니다');
+		}
 }
 
 /** @type {import('./$types').Actions} */

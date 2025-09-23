@@ -8,11 +8,13 @@
 	let { data } = $props();
 	let items = $state(data.items || []);
 	let prices = $state(data.prices || []);
+	let categories = $state(data.categories || []);
 	let stats = $state(data.stats || {});
 
 	// UI 상태
 	let searchQuery = $state('');
 	let selectedFilter = $state('all');
+	let selectedCategoryId = $state('');
 	let isSubmitting = $state(false);
 	let actionMessage = $state('');
 
@@ -76,18 +78,19 @@
 	// 필터링된 상품 목록
 	let filteredItems = $derived(items.filter(item => {
 		const matchesSearch = item.item_name.toLowerCase().includes(searchQuery.toLowerCase());
+		const matchesCategory = !selectedCategoryId || item.category_id === selectedCategoryId;
 
-		if (selectedFilter === 'all') return matchesSearch;
+		if (selectedFilter === 'all') return matchesSearch && matchesCategory;
 		if (selectedFilter === 'recent') {
 			const isRecent = new Date(item.created_at) > new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-			return matchesSearch && isRecent;
+			return matchesSearch && matchesCategory && isRecent;
 		}
 		if (selectedFilter === 'high-value') {
 			const isHighValue = (item.estimated_value_per_kg || 0) > 3000;
-			return matchesSearch && isHighValue;
+			return matchesSearch && matchesCategory && isHighValue;
 		}
 
-		return matchesSearch;
+		return matchesSearch && matchesCategory;
 	}));
 
 	function formatDate(dateString) {
@@ -214,6 +217,17 @@
 					<option value="high-value">고가치 상품</option>
 				</select>
 			</div>
+			<div>
+				<select
+					bind:value={selectedCategoryId}
+					class="px-4 py-2 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 notion-text-primary"
+				>
+					<option value="">전체 카테고리</option>
+					{#each categories as c}
+						<option value={c.id}>{c.name}</option>
+					{/each}
+				</select>
+			</div>
 		</div>
 	</div>
 
@@ -240,7 +254,16 @@
 				<!-- Item Info -->
 				<div class="space-y-3">
 					<div>
-						<h3 class="font-semibold notion-text-primary mb-1">{item.item_name}</h3>
+						<h3 class="font-semibold notion-text-primary mb-1 flex items-center gap-2">
+							{item.item_name}
+							{#if item.category_id}
+								{#each categories as c}
+									{#if c.id === item.category_id}
+										<span class="px-2 py-0.5 text-[11px] border border-blue-200 text-blue-800 rounded-full">{c.name}</span>
+									{/if}
+								{/each}
+							{/if}
+						</h3>
 						<p class="notion-text-tertiary text-sm">등록일: {formatDate(item.created_at)}</p>
 						{#if item.description}
 							<p class="notion-text-tertiary text-xs mt-1">{item.description}</p>

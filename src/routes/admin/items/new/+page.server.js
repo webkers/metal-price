@@ -22,8 +22,21 @@ export async function load({ locals }) {
 			throw error(500, '금속 가격 데이터를 불러오는데 실패했습니다');
 		}
 
+
+		// 활성 카테고리 조회
+		const { data: categories, error: categoriesError } = await supabase
+			.from('categories')
+			.select('id, name, is_active, sort_order')
+			.eq('is_active', true)
+			.order('sort_order', { ascending: true });
+
+		if (categoriesError) {
+			console.error('Categories load error:', categoriesError);
+		}
+
 		return {
 			prices: prices || [],
+			categories: categories || [],
 			meta: {
 				title: '신규 상품 등록 - Metal Price Admin',
 				description: '새로운 고철 상품을 등록하고 금속 구성을 설정합니다.'
@@ -53,6 +66,7 @@ export const actions = {
 			const marginRate = parseFloat(formData.get('margin_rate') || '0');
 			const defaultWeight = parseFloat(formData.get('default_weight') || '1.0');
 			const imageFile = formData.get('image');
+			const categoryId = formData.get('category_id')?.toString() || null;
 
 			// 기본 검증
 			if (!itemName) {
@@ -118,6 +132,7 @@ export const actions = {
 					composition: compositionData,
 					margin_rate: marginRate,
 					default_weight: defaultWeight,
+					category_id: categoryId,
 					created_by: user.id,
 					updated_by: user.id
 				})

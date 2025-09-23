@@ -9,34 +9,35 @@ export async function load({ locals }) {
 
 		// 고철 품목 목록과 금속 가격 정보를 병렬로 가져오기
 		const [itemsResponse, pricesResponse] = await Promise.all([
-			supabase
-				.from('items')
-				.select(`
-					id,
-					item_name,
-					description,
-					image_url,
-					composition,
-					margin_rate,
-					created_at,
-					updated_at,
-					is_active
-				`)
-				.eq('is_active', true)
-				.order('created_at', { ascending: false }),
+        supabase
+                .from('items')
+                .select(`
+                        id,
+                        item_name,
+                        description,
+                        image_url,
+                        composition,
+                        margin_rate,
+                        category_id,
+                        created_at,
+                        updated_at,
+                        is_active
+                `)
+                .eq('is_active', true)
+                .order('created_at', { ascending: false }),
 
-			supabase
-				.from('prices')
-				.select(`
-					id,
-					metal_name,
-					price_per_kg,
-					is_active,
-					updated_at
-				`)
-				.eq('is_active', true)
-				.order('updated_at', { ascending: false })
-		]);
+        supabase
+                .from('prices')
+                .select(`
+                        id,
+                        metal_name,
+                        price_per_kg,
+                        is_active,
+                        updated_at
+                `)
+                .eq('is_active', true)
+                .order('updated_at', { ascending: false })
+        ]);
 
 		if (itemsResponse.error) {
 			console.error('Items load error:', itemsResponse.error);
@@ -48,8 +49,18 @@ export async function load({ locals }) {
 			throw error(500, '금속 가격을 불러오는데 실패했습니다.');
 		}
 
-		const items = itemsResponse.data || [];
-		const prices = pricesResponse.data || [];
+        const items = itemsResponse.data || [];
+        const prices = pricesResponse.data || [];
+
+        // 활성 카테고리 로드
+        const { data: categories, error: categoriesError } = await supabase
+            .from('categories')
+            .select('id, name, sort_order, is_active')
+            .eq('is_active', true)
+            .order('sort_order', { ascending: true });
+        if (categoriesError) {
+            console.error('Categories load error:', categoriesError);
+        }
 
 		console.log(`Items loaded: ${items.length} items`);
 		console.log(`Prices loaded: ${prices.length} prices`);
@@ -59,9 +70,10 @@ export async function load({ locals }) {
 		}
 
 		return {
-			items,
-			prices,
-			meta: {
+            items,
+            prices,
+            categories: categories || [],
+            meta: {
 				title: '고철 목록 - Metal Price',
 				description: '다양한 고철 품목을 확인하고 견적을 계산해보세요.'
 			}

@@ -42,6 +42,7 @@ export async function load({ locals, params }) {
 				composition,
 				margin_rate,
 				default_weight,
+				category_id,
 				estimated_value_per_kg,
 				is_active,
 				created_at,
@@ -68,9 +69,21 @@ export async function load({ locals, params }) {
 			throw error(500, '금속 가격 데이터를 불러오는데 실패했습니다');
 		}
 
+		// 활성 카테고리 로드
+		const { data: categories, error: categoriesError } = await supabase
+			.from('categories')
+			.select('id, name, is_active, sort_order')
+			.eq('is_active', true)
+			.order('sort_order', { ascending: true });
+
+		if (categoriesError) {
+			console.error('Categories load error:', categoriesError);
+		}
+
 		return {
 			item,
 			prices: prices || [],
+			categories: categories || [],
 			meta: {
 				title: `상품 수정: ${item.item_name} - Metal Price Admin`,
 				description: `${item.item_name} 상품의 정보를 수정합니다.`
@@ -107,6 +120,7 @@ export const actions = {
 			const compositionData = formData.get('composition')?.toString();
 			const marginRateStr = formData.get('margin_rate')?.toString();
 			const defaultWeightStr = formData.get('default_weight')?.toString();
+			const categoryId = formData.get('category_id')?.toString() || null;
 
 			console.log('Form data received:', {
 				itemName,
@@ -232,6 +246,7 @@ export const actions = {
 				composition,
 				margin_rate: marginRate,
 				default_weight: defaultWeight,
+				category_id: categoryId,
 				updated_by: user.id
 			};
 

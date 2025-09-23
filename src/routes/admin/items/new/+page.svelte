@@ -8,6 +8,8 @@
 	// 서버에서 전달받은 데이터
 	let { data } = $props();
 	let prices = $state(data.prices || []);
+	let categories = $state(data.categories || []);
+	let selectedCategoryId = $state('');
 
 	// 폼 상태 관리
 	let itemName = $state('');
@@ -230,7 +232,9 @@
 							description: description.trim() || null,
 							image_url: uploadedImageUrl || null,
 							composition,
-							margin_rate: parseFloat(marginRate) / 100 // 퍼센트를 소수점으로 변환
+							margin_rate: parseFloat(marginRate) / 100, // 퍼센트를 소수점으로 변환
+							default_weight: parseFloat(defaultWeight) || 1.0,
+							category_id: selectedCategoryId || null
 						})
 						.select()
 						.single();
@@ -328,6 +332,21 @@
 			<h2 class="text-lg font-semibold notion-text-primary mb-6">기본 정보</h2>
 
 			<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+				<!-- 카테고리 -->
+				<div class="lg:col-span-2">
+					<label class="block text-sm font-medium notion-text-secondary mb-2">
+						카테고리
+					</label>
+					<select
+						bind:value={selectedCategoryId}
+						class="w-full px-4 py-2 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+					>
+						<option value="">카테고리 선택 (선택 사항)</option>
+						{#each categories as c}
+							<option value={c.id}>{c.name}</option>
+						{/each}
+					</select>
+				</div>
 				<!-- 상품명 -->
 				<div class="lg:col-span-2">
 					<label for="itemName" class="block text-sm font-medium notion-text-secondary mb-2">

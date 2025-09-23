@@ -10,6 +10,8 @@
 	let { data } = $props();
 	let item = $state(data.item);
 	let prices = $state(data.prices || []);
+	let categories = $state(data.categories || []);
+	let selectedCategoryId = $state(data.item?.category_id || '');
 
 	// 폼 상태 관리 (기존 데이터로 초기화)
 	let itemName = $state(item.item_name || '');
@@ -253,6 +255,9 @@
 			// formData에 마진율 추가 (퍼센트를 소수점으로 변환)
 			formData.set('margin_rate', (parseFloat(marginRate) / 100).toString());
 
+			// 카테고리 추가
+			formData.set('category_id', selectedCategoryId || '');
+
 			return async ({ update }) => {
 				await update();
 				isSubmitting = false;
@@ -265,6 +270,20 @@
 			<h2 class="text-lg font-semibold notion-text-primary mb-6">기본 정보</h2>
 
 			<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+				<!-- 카테고리 선택 -->
+				<div class="lg:col-span-2">
+					<label class="block text-sm font-medium notion-text-secondary mb-2">카테고리</label>
+					<select
+						name="category_id"
+						bind:value={selectedCategoryId}
+						class="w-full px-4 py-2 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+					>
+						<option value="">카테고리 선택 (선택 사항)</option>
+						{#each categories as c}
+							<option value={c.id}>{c.name}</option>
+						{/each}
+					</select>
+				</div>
 				<!-- 상품명 -->
 				<div class="lg:col-span-2">
 					<label for="itemName" class="block text-sm font-medium notion-text-secondary mb-2">
