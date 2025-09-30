@@ -15,6 +15,7 @@ export async function load({ locals }) {
                         id,
                         item_name,
                         description,
+                        default_weight,
                         image_url,
                         composition,
                         margin_rate,
@@ -75,7 +76,7 @@ export async function load({ locals }) {
             categories: categories || [],
             meta: {
 				title: '고철 목록 - Metal Price',
-				description: '다양한 고철 품목을 확인하고 견적을 계산해보세요.'
+				description: '다양한 고철 품목 정보를 확인해보세요.'
 			}
 		};
 	} catch (err) {
