@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
 	webServer: {
@@ -8,6 +8,14 @@ export default defineConfig({
 	},
 	testDir: './tests',
 	use: {
-		baseURL: 'http://localhost:5173'
-	}
+		baseURL: 'http://localhost:5173',
+		screenshot: 'only-on-failure',
+		video: 'retain-on-failure',
+	},
+	projects: [
+		{
+			name: 'chromium',
+			use: { ...devices['Desktop Chrome'] },
+		},
+	],
 });

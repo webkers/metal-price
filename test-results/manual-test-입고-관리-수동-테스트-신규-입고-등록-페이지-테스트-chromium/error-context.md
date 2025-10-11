@@ -1,0 +1,177 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e2]:
+  - generic [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - generic [ref=e7]:
+          - img "나경산업 로고" [ref=e9]
+          - generic [ref=e10]:
+            - heading "나경산업" [level=1] [ref=e11]
+            - paragraph [ref=e12]: NAKYUNG INDUSTRIAL
+        - generic [ref=e13]:
+          - heading "관리자 대시보드" [level=2] [ref=e14]
+          - paragraph [ref=e15]: 고철 견적 관리 시스템
+      - navigation [ref=e16]:
+        - link "📊 대시보드 전체 현황 보기" [ref=e17] [cursor=pointer]:
+          - /url: /admin
+          - generic [ref=e18] [cursor=pointer]:
+            - generic [ref=e19] [cursor=pointer]: 📊
+            - generic [ref=e20] [cursor=pointer]:
+              - generic [ref=e21] [cursor=pointer]: 대시보드
+              - generic [ref=e22] [cursor=pointer]: 전체 현황 보기
+        - link "💰 금속 단가 관리 가격 정보 관리" [ref=e23] [cursor=pointer]:
+          - /url: /admin/prices
+          - generic [ref=e24] [cursor=pointer]:
+            - generic [ref=e25] [cursor=pointer]: 💰
+            - generic [ref=e26] [cursor=pointer]:
+              - generic [ref=e27] [cursor=pointer]: 금속 단가 관리
+              - generic [ref=e28] [cursor=pointer]: 가격 정보 관리
+        - link "📦 상품 관리 고철 상품 관리" [ref=e29] [cursor=pointer]:
+          - /url: /admin/items
+          - generic [ref=e30] [cursor=pointer]:
+            - generic [ref=e31] [cursor=pointer]: 📦
+            - generic [ref=e32] [cursor=pointer]:
+              - generic [ref=e33] [cursor=pointer]: 상품 관리
+              - generic [ref=e34] [cursor=pointer]: 고철 상품 관리
+        - link "🗂️ 카테고리 관리 상품 분류 관리" [ref=e35] [cursor=pointer]:
+          - /url: /admin/categories
+          - generic [ref=e36] [cursor=pointer]:
+            - generic [ref=e37] [cursor=pointer]: 🗂️
+            - generic [ref=e38] [cursor=pointer]:
+              - generic [ref=e39] [cursor=pointer]: 카테고리 관리
+              - generic [ref=e40] [cursor=pointer]: 상품 분류 관리
+        - link "⚙️ 설정 시스템 설정" [ref=e41] [cursor=pointer]:
+          - /url: /admin/settings
+          - generic [ref=e42] [cursor=pointer]:
+            - generic [ref=e43] [cursor=pointer]: ⚙️
+            - generic [ref=e44] [cursor=pointer]:
+              - generic [ref=e45] [cursor=pointer]: 설정
+              - generic [ref=e46] [cursor=pointer]: 시스템 설정
+      - generic [ref=e48]:
+        - generic [ref=e49]:
+          - generic [ref=e51]: 👤
+          - generic [ref=e52]:
+            - paragraph [ref=e53]: 김근형
+            - paragraph [ref=e54]: nalriblus@naver.com
+        - button "🚪 로그아웃" [ref=e55]:
+          - generic [ref=e56]: 🚪
+          - generic [ref=e57]: 로그아웃
+    - generic [ref=e59]:
+      - generic [ref=e60]:
+        - generic [ref=e61]:
+          - heading "📝 신규 입고 등록" [level=1] [ref=e62]
+          - paragraph [ref=e63]: 고철 입고 내역을 입력하세요.
+        - link "목록으로" [ref=e64] [cursor=pointer]:
+          - /url: /admin/incoming
+          - button "목록으로" [ref=e65] [cursor=pointer]:
+            - img [ref=e66] [cursor=pointer]
+            - generic [ref=e68] [cursor=pointer]: 목록으로
+      - generic [ref=e70]:
+        - generic [ref=e71]:
+          - generic [ref=e72]: "1"
+          - generic [ref=e73]: 입고 정보
+        - generic [ref=e75]:
+          - generic [ref=e76]: "2"
+          - generic [ref=e77]: 확인
+      - generic [ref=e78]:
+        - generic [ref=e79]:
+          - generic [ref=e80]:
+            - img [ref=e81]
+            - heading "입고 정보" [level=2] [ref=e84]
+          - generic [ref=e85]:
+            - generic [ref=e86]:
+              - generic [ref=e87]:
+                - text: 입고일
+                - generic "필수" [ref=e88]: "*"
+              - generic [ref=e89]:
+                - generic:
+                  - img
+                - textbox "입고일 필수" [ref=e90]: 2025-10-11
+            - generic [ref=e91]:
+              - generic [ref=e92]:
+                - text: 상품명
+                - generic "필수" [ref=e93]: "*"
+              - generic [ref=e94]:
+                - generic:
+                  - img
+                - textbox "상품명 필수" [ref=e95]
+              - paragraph [ref=e96]: 고철 품목의 이름을 입력하세요.
+        - generic [ref=e97]:
+          - generic [ref=e99]:
+            - generic [ref=e100]: 🚛
+            - heading "차량 무게 기반 계산" [level=3] [ref=e101]
+          - paragraph [ref=e102]: 차량 계근대 측정값을 입력하면 중량이 자동으로 계산됩니다. (선택사항)
+          - generic [ref=e103]:
+            - generic [ref=e104]:
+              - generic [ref=e105]: 입고 차량 무게 (kg)
+              - generic [ref=e106]:
+                - generic:
+                  - generic: ⚖️
+                - spinbutton "입고 차량 무게 (kg)" [ref=e107]
+                - generic: kg
+              - paragraph [ref=e108]: 고철을 실은 차량의 무게
+            - generic [ref=e109]:
+              - generic [ref=e110]: 출고 차량 무게 (kg)
+              - generic [ref=e111]:
+                - generic:
+                  - generic: ⚖️
+                - spinbutton "출고 차량 무게 (kg)" [ref=e112]
+                - generic: kg
+              - paragraph [ref=e113]: 빈 차량의 무게
+        - generic [ref=e114]:
+          - generic [ref=e115]:
+            - img [ref=e116]
+            - heading "중량 및 단가 정보" [level=2] [ref=e118]
+          - generic [ref=e119]:
+            - generic [ref=e120]:
+              - generic [ref=e121]:
+                - text: 중량 (kg)
+                - generic "필수" [ref=e122]: "*"
+              - generic [ref=e123]:
+                - generic:
+                  - img
+                - spinbutton "중량 (kg) 필수" [ref=e124]
+                - generic: kg
+              - paragraph [ref=e125]: 직접 입력하거나 위의 차량 무게를 입력하세요.
+            - generic [ref=e126]:
+              - generic [ref=e127]:
+                - text: 단가 (원/kg)
+                - generic "필수" [ref=e128]: "*"
+              - generic [ref=e129]:
+                - generic:
+                  - img
+                - spinbutton "단가 (원/kg) 필수" [ref=e130]
+                - generic: 원/kg
+              - paragraph [ref=e131]: kg당 매입 단가를 입력하세요.
+            - generic [ref=e132]:
+              - generic [ref=e133]: 기타사항
+              - textbox "기타사항" [ref=e135]
+              - paragraph [ref=e136]: 특이사항이나 참고할 내용을 자유롭게 작성하세요.
+        - generic [ref=e137]:
+          - generic [ref=e138]:
+            - generic [ref=e139]:
+              - img [ref=e140]
+              - generic [ref=e143]: 총 입고 금액
+            - generic [ref=e144]: ₩0
+          - generic [ref=e145]:
+            - img [ref=e146]
+            - generic [ref=e148]: "계산식: 0 kg × ₩0 = ₩0"
+        - generic [ref=e149]:
+          - link "취소" [ref=e150] [cursor=pointer]:
+            - /url: /admin/incoming
+            - button "취소" [ref=e151] [cursor=pointer]
+          - button "입고 등록" [ref=e152] [cursor=pointer]:
+            - generic [ref=e153] [cursor=pointer]:
+              - img [ref=e154] [cursor=pointer]
+              - generic [ref=e156] [cursor=pointer]: 입고 등록
+        - generic [ref=e158]:
+          - img [ref=e159]
+          - generic [ref=e161]:
+            - paragraph [ref=e162]: 단축키 안내
+            - paragraph [ref=e163]:
+              - generic [ref=e164]: Ctrl/Cmd + Enter
+              - text: ": 폼 제출"
+  - generic [ref=e165]: 신규 입고 등록 - Metal Price Admin
+```
