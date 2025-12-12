@@ -197,7 +197,11 @@ export const actions = {
 	delete: async ({ locals, params }) => {
 		const { supabase } = locals;
 		const { session, user } = await locals.safeGetSession();
+
+		console.log('[DELETE] 삭제 요청 시작:', { id: params.id, hasSession: !!session, hasUser: !!user });
+
 		if (!session || !user) {
+			console.log('[DELETE] 세션 없음');
 			return fail(401, { error: '세션이 만료되었습니다. 다시 로그인해주세요.' });
 		}
 		const profile = locals.profile;
@@ -205,25 +209,34 @@ export const actions = {
 
 		// 권한 확인
 		if (!user || profile?.role !== 'admin') {
+			console.log('[DELETE] 권한 없음:', { role: profile?.role });
 			return fail(403, { error: '관리자 권한이 필요합니다' });
 		}
 
 		// UUID 형식 검증
 		if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+			console.log('[DELETE] 잘못된 UUID 형식:', id);
 			return fail(400, { error: '올바른 ID 형식이 아닙니다' });
 		}
 
 		try {
 			// 존재 여부 확인
-			const { data: existing } = await supabase
+			const { data: existing, error: selectError } = await supabase
 				.from('transactions')
 				.select('id')
 				.eq('id', id)
 				.single();
 
+			if (selectError) {
+				console.error('[DELETE] 조회 에러:', selectError);
+			}
+
 			if (!existing) {
+				console.log('[DELETE] 거래 기록 없음:', id);
 				return fail(404, { error: '존재하지 않는 거래 기록입니다' });
 			}
+
+			console.log('[DELETE] 거래 기록 발견, 삭제 시도:', id);
 
 			// 하드 삭제
 			const { error: deleteError } = await supabase
@@ -232,17 +245,22 @@ export const actions = {
 				.eq('id', id);
 
 			if (deleteError) {
-				console.error('Delete error:', deleteError);
-				return fail(500, { error: '거래 기록을 삭제하는데 실패했습니다' });
+				console.error('[DELETE] 삭제 에러:', deleteError);
+				return fail(500, { error: deleteError.message || '거래 기록을 삭제하는데 실패했습니다' });
 			}
 
+			console.log('[DELETE] 삭제 성공, 리디렉션');
 			// 삭제 완료 후 목록 페이지로 리디렉션
 			throw redirect(303, '/admin/cashbook');
 
 		} catch (err) {
-			console.error('Delete action error:', err);
-			if (err.status) throw err;
-			return fail(500, { error: '서버 오류가 발생했습니다' });
+			// redirect exception은 다시 throw
+			if (err.status === 303) {
+				throw err;
+			}
+			console.error('[DELETE] 예외 발생:', err);
+			const errorMessage = err?.message || '서버 오류가 발생했습니다';
+			return fail(500, { error: typeof errorMessage === 'string' ? errorMessage : '서버 오류가 발생했습니다' });
 		}
 	}
 };

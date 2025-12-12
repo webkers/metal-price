@@ -162,16 +162,36 @@
 		isDeleting = true;
 
 		try {
+			// SvelteKit form action 호출 시 FormData 전송 필요
+			const formData = new FormData();
+
 			const response = await fetch('?/delete', {
-				method: 'POST'
+				method: 'POST',
+				body: formData
 			});
 
-			if (response.ok || response.status === 303) {
+			// 리디렉트 응답 처리
+			if (response.redirected) {
+				await goto(response.url);
+				return;
+			}
+
+			if (response.ok) {
 				await goto('/admin/cashbook');
 			} else {
 				try {
 					const result = await response.json();
-					errors.submit = result?.data?.error || result?.error || '삭제에 실패했습니다.';
+					// 에러 메시지 추출 (객체일 경우 문자열로 변환)
+					const errorData = result?.data?.error || result?.error;
+					if (typeof errorData === 'string') {
+						errors.submit = errorData;
+					} else if (errorData?.message) {
+						errors.submit = errorData.message;
+					} else if (errorData) {
+						errors.submit = JSON.stringify(errorData);
+					} else {
+						errors.submit = '삭제에 실패했습니다.';
+					}
 				} catch (parseError) {
 					errors.submit = '삭제에 실패했습니다.';
 				}

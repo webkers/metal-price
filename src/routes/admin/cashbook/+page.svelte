@@ -173,6 +173,17 @@
 		return matchesSearch && matchesType && matchesMethod;
 	}));
 
+	// 필터링된 결과 기준 통계 (검색/필터 결과 반영)
+	let filteredStats = $derived({
+		total_count: filteredItems.length,
+		total_income: filteredItems.reduce((sum, t) =>
+			t.type === 'income' ? sum + Number(t.amount) : sum, 0),
+		total_expense: filteredItems.reduce((sum, t) =>
+			t.type === 'expense' ? sum + Number(t.amount) : sum, 0),
+		net_amount: filteredItems.reduce((sum, t) =>
+			t.type === 'income' ? sum + Number(t.amount) : sum - Number(t.amount), 0)
+	});
+
 	function formatDate(dateString) {
 		const date = new Date(dateString);
 		return new Intl.DateTimeFormat('ko-KR', {
@@ -457,7 +468,7 @@
 			<div class="flex items-center justify-center mb-2">
 				<span class="text-3xl">📊</span>
 			</div>
-			<div class="text-2xl font-bold notion-text-primary mb-1">{stats.total_count}</div>
+			<div class="text-2xl font-bold notion-text-primary mb-1">{filteredStats.total_count}</div>
 			<div class="notion-text-secondary text-sm">총 거래 건수</div>
 		</div>
 		<div class="notion-card text-center hover:shadow-md transition-shadow">
@@ -465,7 +476,7 @@
 				<span class="text-3xl">💰</span>
 			</div>
 			<div class="text-2xl font-bold text-green-600 mb-1">
-				{formatPrice(stats.total_income)}
+				{formatPrice(filteredStats.total_income)}
 			</div>
 			<div class="notion-text-secondary text-sm">총 입금</div>
 		</div>
@@ -474,7 +485,7 @@
 				<span class="text-3xl">💸</span>
 			</div>
 			<div class="text-2xl font-bold text-red-600 mb-1">
-				{formatPrice(stats.total_expense)}
+				{formatPrice(filteredStats.total_expense)}
 			</div>
 			<div class="notion-text-secondary text-sm">총 출금</div>
 		</div>
@@ -482,8 +493,8 @@
 			<div class="flex items-center justify-center mb-2">
 				<span class="text-3xl">📈</span>
 			</div>
-			<div class="text-2xl font-bold {stats.net_amount >= 0 ? 'text-blue-600' : 'text-red-600'} mb-1">
-				{formatPrice(stats.net_amount)}
+			<div class="text-2xl font-bold {filteredStats.net_amount >= 0 ? 'text-blue-600' : 'text-red-600'} mb-1">
+				{formatPrice(filteredStats.net_amount)}
 			</div>
 			<div class="notion-text-secondary text-sm">순이익</div>
 		</div>
