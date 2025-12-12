@@ -51,11 +51,49 @@ export async function load({ locals }) {
 /** @type {import('./$types').Actions} */
 export const actions = {
 	default: async ({ request, locals }) => {
-		const { supabase, user, profile } = locals;
+		const { supabase } = locals;
+
+		// 세션 재확인
+		const { session, user } = await locals.safeGetSession();
+		console.log('🔍 [ITEMS CREATE] 세션 확인:', { 
+			hasSession: !!session, 
+			hasUser: !!user, 
+			userId: user?.id,
+			userEmail: user?.email 
+		});
+
+		if (!session || !user) {
+			console.error('❌ [ITEMS CREATE] 세션 없음');
+			return fail(401, { error: '세션이 만료되었습니다. 다시 로그인해주세요.' });
+		}
+
+		// 프로필 확인 및 재조회
+		let profile = locals.profile;
+		console.log('🔍 [ITEMS CREATE] 초기 프로필:', profile);
+
+		if (!profile) {
+			console.log('⚠️ [ITEMS CREATE] 프로필 없음, 재조회 시도');
+			const { data: profileData, error: profileError } = await supabase
+				.from('profiles')
+				.select('*')
+				.eq('id', user.id)
+				.single();
+
+			if (profileError) {
+				console.error('❌ [ITEMS CREATE] 프로필 조회 실패:', profileError);
+				return fail(500, { error: '사용자 프로필을 확인할 수 없습니다.' });
+			}
+
+			profile = profileData;
+			console.log('✅ [ITEMS CREATE] 프로필 재조회 성공:', profile);
+		}
+
+		console.log('✅ [ITEMS CREATE] 세션 유효, 사용자:', user?.id, '프로필 역할:', profile?.role);
 
 		// 관리자 권한 확인
-		if (!user || profile?.role !== 'admin') {
-			throw redirect(303, '/login?error=unauthorized');
+		if (profile?.role !== 'admin') {
+			console.error('❌ [ITEMS CREATE] 권한 없음, 역할:', profile?.role);
+			return fail(403, { error: '관리자 권한이 필요합니다' });
 		}
 
 		try {

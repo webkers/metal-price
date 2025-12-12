@@ -1,0 +1,83 @@
+## Cursor Rules (metal-price)
+
+### 우선순위 및 언어
+- 모든 답변/주석/가이드: 한국어 사용.
+- 문서 우선순위: `AGENTS.md` > `CLAUDE.md` > `README.md`/기타. 충돌 시 `AGENTS.md`를 따른다.
+
+### 스택/실행
+- SvelteKit (Svelte 5 Runes), Vite, Tailwind v4 + DaisyUI, Supabase(RLS), 어댑터 `@sveltejs/adapter-vercel`.
+- 스크립트: `npm run dev | build | preview | prepare`.
+
+### 소스 구조(참조)
+- 라우팅: `src/routes/**`
+  - Public: `src/routes/(public)/**`
+  - Admin: `src/routes/admin/**`
+  - 로그인/프로필: `src/routes/login`, `src/routes/profile`
+- 핵심 라이브러리: `src/lib/supabase.js`, `src/hooks.server.js`, `src/lib/stores/auth.js`
+- 공용 컴포넌트: `src/lib/components/**` (예: `PriceCalculator.svelte`, `RatioCalculator.svelte`)
+- DB 스키마/정책/트리거: `supabase/migrations/**`
+- 스타일: `src/app.css` (Tailwind v4 + DaisyUI, `@theme` 확장)
+
+### Svelte 5 Runes/라우팅 컨벤션
+- Runes API 사용: `$props()`, `$state`, `$derived`, `$effect`, `{@render ...}`.
+- 서버 전용 로직: `+page.server.js`, `+layout.server.js`에 배치.
+- 클라이언트 전용 로직: 브라우저 가드(`import { browser } from '$app/environment'`) 또는 브라우저 클라이언트 존재 체크(`if (supabase) { ... }`).
+- 입력 검증: `zod` 필수. 실패 시 `fail(status, payload)` 사용.
+- 권한 실패 시 리다이렉트: 구현되어 있는 값(302/303)을 존중. 신규 구현은 `redirect(303, '/login?error=unauthorized')` 권장.
+
+### Supabase(SSR/클라이언트) 규칙
+- 서버: `createSupabaseServerClient(event)`로 생성 후 `event.locals.supabase` 사용. `src/hooks.server.js`에서 `locals.session`, `locals.user`, `locals.profile` 설정.
+- `src/routes/+layout.server.js`: `locals.user`, `locals.profile`를 `load`로 노출.
+- Admin 보호: `src/routes/admin/+layout.server.js`에서 `locals.user` 확인 후, `locals.profile.role === 'admin'` 검증. 실패 시 로그인으로 리다이렉트.
+- 클라이언트: `src/lib/stores/auth.js`의 API(`initialize`, `signIn`, `signOut`, `refreshSession`, `checkAndRefreshToken` 등) 재사용. 중복 전역 상태 금지.
+- 토큰 자동 갱신/가시성 이벤트: `auth` 스토어 헬퍼 재사용. 브라우저 클라이언트 `supabase`가 `null`일 수 있음을 항상 고려.
+
+### Admin 영역 규칙
+- 라우트: `admin/items`, `admin/categories`, `admin/prices`, `admin/incoming`, `admin/settings` 등 하위 라우트는 서버에서 권한 확인.
+- CRUD 구현 시:
+  - `zod`로 입력 검증, 실패 응답은 `fail` 사용.
+  - RLS 정책을 전제로 Supabase 쿼리 작성. 정책 위반 가능성이 있는 작업 금지.
+  - 민감 데이터(토큰, 이메일 전체 등) 로그 금지. 사용자-facing 메시지는 일반화.
+- UI: `src/lib/components/admin/**` 재사용, DaisyUI 컴포넌트 활용.
+
+### Public(Front) 영역 규칙
+- `(public)` 그룹 라우트: 필요한 최소 데이터만 로드. SEO/퍼포먼스 고려.
+- 계산기: `PriceCalculator.svelte`, `RatioCalculator.svelte` 재사용. 상태는 컴포넌트 지역 상태 또는 파생 값으로 관리.
+- 최상위 레이아웃(`src/routes/+layout.svelte`)에서 `auth.initialize()` 한 번만 호출.
+
+### 데이터/마이그레이션/RLS
+- 신규 스키마/정책/트리거/함수: `supabase/migrations/`에 idempotent SQL로 추가 (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`).
+- RLS 활성화/정책 포함. 관리자/일반 사용자 정책을 명확히 분리.
+- 테이블/컬럼 네이밍: snake_case. JS 코드에선 camelCase.
+- Storage 버킷/정책: 필요한 범위만 허용.
+
+### 스타일/디자인
+- Tailwind v4 + DaisyUI. `tailwind.config.js` 신설 금지. 테마 확장은 CSS `@theme` 및 기존 `--color-notion-*` 변수로 처리.
+- 불필요한 전역 리셋/디자인 시스템 추가 금지. 기존 유틸 클래스 재사용.
+
+### 보안/환경 변수
+- 클라이언트 노출 가능 값만 `PUBLIC_` 접두사 사용 (`PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY`). 비밀은 서버 전용.
+- `.env.example` 동기화 권장. 민감 정보 로그 금지.
+
+### 테스트/검증
+- 주요 흐름: Playwright 기반 수동/자동 검증. 설정은 `playwright.config.js`.
+- 보조 스크립트: 루트 `test_*.js`, `screenshot-test.js`, `tests/**` 참고.
+
+### 금지/주의
+- Tailwind 설정 파일 추가 금지.
+- 인증/프로필 전역 상태 중복 생성 금지(`src/lib/stores/auth.js`만 사용).
+- 의미 없는 `try/catch` 남용/침묵 금지. 에러는 의미 있게 처리.
+- 대규모 리팩터링 지양. 필요한 경우 단계 분할 및 관련 문서 동시 업데이트.
+
+### 구현 팁(파일 경로 예시)
+- Admin 보호 로드: `src/routes/admin/+layout.server.js`
+- SSR Supabase: `src/lib/supabase.js`, 훅: `src/hooks.server.js`
+- 인증 스토어: `src/lib/stores/auth.js`
+- 계산기 컴포넌트: `src/lib/components/PriceCalculator.svelte`, `src/lib/components/RatioCalculator.svelte`
+- 마이그레이션 위치: `supabase/migrations/**`
+
+### 규칙 적용 원칙
+- 본 규칙은 자동수정/코드 제안 시 기본 가이드다. 모호할 경우 기존 구현을 우선 관찰·일치시키고, 문서 충돌 시 `AGENTS.md`를 따른다.
+
+
+

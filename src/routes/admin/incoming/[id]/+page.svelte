@@ -2,33 +2,48 @@
 	import { goto } from '$app/navigation';
 	import { enhance } from '$app/forms';
 
-	// 서버에서 전달받은 데이터
-	let { data } = $props();
-	let item = $state(data.item);
+  // 서버에서 전달받은 데이터
+  let { data } = $props();
+  let item = $state(data.item);
+  let items = $state(data.items || []);
+  let prices = $state(data.prices || []);
 
 	// 폼 상태 관리
 	let incomingDate = $state(item.incoming_date);
-	let itemName = $state(item.item_name);
+  let itemName = $state(item.item_name);
+  let selectedItemId = $state(item.item_id || null);
 	let weightKg = $state(item.weight_kg.toString());
 	let unitPrice = $state(item.unit_price.toString());
 	let notes = $state(item.notes || '');
+let vendorName = $state(item.vendor_name || '');
 
 	// UI 상태
-	let isSubmitting = $state(false);
+  let isSubmitting = $state(false);
 	let errors = $state({});
 	let focusedField = $state('');
 	let showDeleteConfirm = $state(false);
+  let showItemDialog = $state(false);
 	let hasChanges = $state(false);
 
 	// 변경 감지
-	$effect(() => {
+$effect(() => {
 		hasChanges =
 			incomingDate !== item.incoming_date ||
 			itemName !== item.item_name ||
+			selectedItemId !== (item.item_id || null) ||
 			weightKg !== item.weight_kg.toString() ||
-			unitPrice !== item.unit_price.toString() ||
-			notes !== (item.notes || '');
+        unitPrice !== item.unit_price.toString() ||
+        notes !== (item.notes || '') ||
+        vendorName !== (item.vendor_name || '');
 	});
+
+	function openItemDialog() { showItemDialog = true; }
+	function closeItemDialog() { showItemDialog = false; }
+	function selectItem(it) {
+		selectedItemId = it.id;
+		itemName = it.item_name;
+		closeItemDialog();
+	}
 
 	// 총 금액 계산
 	let totalPrice = $derived(() => {
@@ -104,8 +119,10 @@
 		errors = newErrors;
 	}
 
-	// 폼 제출
-	async function handleSubmit() {
+  import { auth } from '$lib/stores/auth';
+
+  // 폼 제출
+  async function handleSubmit() {
 		if (!validateForm()) {
 			// 첫 번째 에러 필드로 포커스
 			const firstError = Object.keys(errors)[0];
@@ -126,12 +143,18 @@
 		try {
 			const formData = new FormData();
 			formData.append('incoming_date', incomingDate);
-			formData.append('item_name', itemName.trim());
+      formData.append('item_name', itemName.trim());
+      if (selectedItemId) {
+        formData.append('item_id', selectedItemId);
+      }
 			formData.append('weight_kg', weightKg);
 			formData.append('unit_price', unitPrice);
 			if (notes.trim()) {
 				formData.append('notes', notes.trim());
 			}
+      if (vendorName.trim()) {
+        formData.append('vendor_name', vendorName.trim());
+      }
 
 			const response = await fetch('?/update', {
 				method: 'POST',
@@ -155,7 +178,7 @@
 	}
 
 	// 삭제 처리
-	async function handleDelete() {
+  async function handleDelete() {
 		isSubmitting = true;
 
 		try {
@@ -282,15 +305,58 @@
 
 		<!-- 기본 정보 섹션 -->
 		<div class="notion-card">
-			<div class="flex items-center gap-2 mb-6">
+        <div class="flex items-center justify-between mb-6">
 				<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-green-600" viewBox="0 0 20 20" fill="currentColor">
 					<path d="M9 2a1 1 0 000 2h2a1 1 0 100-2H9z" />
 					<path fill-rule="evenodd" d="M4 5a2 2 0 012-2 3 3 0 003 3h2a3 3 0 003-3 2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm3 4a1 1 0 000 2h.01a1 1 0 100-2H7zm3 0a1 1 0 000 2h3a1 1 0 100-2h-3zm-3 4a1 1 0 100 2h.01a1 1 0 100-2H7zm3 0a1 1 0 100 2h3a1 1 0 100-2h-3z" clip-rule="evenodd" />
 				</svg>
-				<h2 class="text-lg font-semibold notion-text-primary">입고 정보</h2>
+          <h2 class="text-lg font-semibold notion-text-primary">입고 정보</h2>
+          <button type="button" class="notion-button-secondary" onclick={openItemDialog}>상품 변경</button>
 			</div>
+    <!-- 상품 변경 Dialog -->
+    {#if showItemDialog}
+      <div class="modal modal-open" role="dialog" tabindex="-1" aria-modal="true">
+        <div class="modal-box max-w-3xl" role="document">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-semibold notion-text-primary">상품 선택</h3>
+            <button type="button" class="btn btn-sm btn-circle btn-ghost" onclick={closeItemDialog}>✕</button>
+          </div>
 
-			<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="space-y-2 max-h-96 overflow-y-auto">
+            {#if items.length > 0}
+              {#each items as it}
+                <button type="button" class="w-full text-left p-3 border-2 notion-border rounded-lg hover:border-green-500 hover:bg-green-50 transition-all" onclick={() => selectItem(it)}>
+                  <div class="flex items-center justify-between">
+                    <div class="font-medium notion-text-primary">{it.item_name}</div>
+                    {#if selectedItemId === it.id}
+                      <span class="text-green-600 text-sm">선택됨</span>
+                    {/if}
+                  </div>
+                  {#if it.description}
+                    <div class="text-sm notion-text-tertiary mt-1">{it.description}</div>
+                  {/if}
+                </button>
+              {/each}
+            {:else}
+              <div class="text-center py-8 notion-text-tertiary">활성 상품이 없습니다.</div>
+            {/if}
+          </div>
+
+          <div class="modal-action">
+            <button type="button" class="btn" onclick={closeItemDialog}>닫기</button>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="modal-backdrop"
+          onclick={closeItemDialog}
+          aria-label="닫기"
+          onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); closeItemDialog(); } }}
+        ></button>
+      </div>
+    {/if}
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 				<!-- 입고일 -->
 				<div>
 					<label for="incomingDate" class="block text-sm font-medium notion-text-secondary mb-2">
@@ -365,7 +431,29 @@
 					{/if}
 				</div>
 
-				<!-- 중량 -->
+          <!-- 거래처 -->
+          <div>
+            <label for="vendorName" class="block text-sm font-medium notion-text-secondary mb-2">
+              거래처 (선택)
+            </label>
+            <input
+              type="text"
+              id="vendorName"
+              list="vendor-options"
+              bind:value={vendorName}
+              placeholder="예: 00자원, 00상사"
+              class="w-full px-4 py-2.5 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
+            />
+            <datalist id="vendor-options">
+              {#if data.vendorNames}
+                {#each data.vendorNames as name}
+                  <option value={name}></option>
+                {/each}
+              {/if}
+            </datalist>
+          </div>
+
+          <!-- 중량 -->
 				<div>
 					<label for="weightKg" class="block text-sm font-medium notion-text-secondary mb-2">
 						중량 (kg) <span class="text-red-500" aria-label="필수">*</span>
@@ -406,8 +494,8 @@
 					{/if}
 				</div>
 
-				<!-- 단가 -->
-				<div>
+          <!-- 단가 -->
+          <div>
 					<label for="unitPrice" class="block text-sm font-medium notion-text-secondary mb-2">
 						단가 (원/kg) <span class="text-red-500" aria-label="필수">*</span>
 					</label>
@@ -418,6 +506,7 @@
 								<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-13a1 1 0 10-2 0v.092a4.535 4.535 0 00-1.676.662C6.602 6.234 6 7.009 6 8c0 .99.602 1.765 1.324 2.246.48.32 1.054.545 1.676.662v1.941c-.391-.127-.68-.317-.843-.504a1 1 0 10-1.51 1.31c.562.649 1.413 1.076 2.353 1.253V15a1 1 0 102 0v-.092a4.535 4.535 0 001.676-.662C13.398 13.766 14 12.991 14 12c0-.99-.602-1.765-1.324-2.246A4.535 4.535 0 0011 9.092V7.151c.391.127.68.317.843.504a1 1 0 101.511-1.31c-.563-.649-1.413-1.076-2.354-1.253V5z" clip-rule="evenodd" />
 							</svg>
 						</div>
+
 						<input
 							type="number"
 							id="unitPrice"
@@ -590,15 +679,15 @@
 	<!-- 삭제 확인 모달 -->
 	{#if showDeleteConfirm}
 		<div
-			class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50 animate-fade-in"
-			onclick={() => showDeleteConfirm = false}
+			class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50 animate-fade-in relative"
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="delete-dialog-title"
+			tabindex="-1"
 		>
 			<div
-				class="bg-white rounded-lg shadow-xl max-w-md w-full p-6 animate-slide-up"
-				onclick={(e) => e.stopPropagation()}
+				class="bg-white rounded-lg shadow-xl max-w-md w-full p-6 animate-slide-up relative z-10"
+				role="document"
 			>
 				<div class="flex items-start gap-4">
 					<div class="flex-shrink-0">
@@ -609,9 +698,7 @@
 						</div>
 					</div>
 					<div class="flex-1">
-						<h3 id="delete-dialog-title" class="text-lg font-semibold notion-text-primary mb-2">
-							입고 기록 삭제
-						</h3>
+						<h3 id="delete-dialog-title" class="text-lg font-semibold notion-text-primary mb-2">입고 기록 삭제</h3>
 						<p class="notion-text-secondary mb-6">
 							정말로 "<span class="font-medium">{itemName}</span>" 입고 기록을 삭제하시겠습니까?
 							<span class="text-red-600 font-medium">이 작업은 되돌릴 수 없습니다.</span>
@@ -633,7 +720,7 @@
 								{#if isSubmitting}
 									<div class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
 								{:else}
-									<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+									<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20  20" fill="currentColor">
 										<path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />
 									</svg>
 								{/if}
@@ -643,6 +730,12 @@
 					</div>
 				</div>
 			</div>
+			<button
+				type="button"
+				class="absolute inset-0 w-full h-full cursor-default z-0"
+				aria-label="닫기"
+				onclick={() => showDeleteConfirm = false}
+			></button>
 		</div>
 	{/if}
 </div>

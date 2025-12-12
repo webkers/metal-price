@@ -1,5 +1,6 @@
 import { createBrowserClient, createServerClient, isBrowser } from '@supabase/ssr';
 import { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY } from '$env/static/public';
+import { dev } from '$app/environment';
 
 /**
  * 표준 SvelteKit + Supabase SSR 패턴
@@ -11,11 +12,11 @@ export function createSupabaseServerClient(event) {
 			setAll: (cookiesToSet) => {
 				try {
 					cookiesToSet.forEach(({ name, value, options }) => {
-						event.cookies.set(name, value, { 
-							...options, 
+						event.cookies.set(name, value, {
+							...options,
 							path: '/',
-							httpOnly: false,
-							secure: false,
+							httpOnly: true,
+							secure: !dev,
 							sameSite: 'lax'
 						});
 					});

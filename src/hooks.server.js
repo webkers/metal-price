@@ -64,40 +64,30 @@ export async function handle({ event, resolve }) {
 	event.locals.supabase = createSupabaseServerClient(event);
 
 	/**
-	 * 서버에서 세션 정보 가져오기
+	 * 서버에서 세션 정보 가져오기 (단순화)
 	 */
 	event.locals.safeGetSession = async () => {
-		const {
-			data: { session }
-		} = await event.locals.supabase.auth.getSession();
-		if (!session) {
-			return { session: null, user: null };
-		}
-
-		const {
-			data: { user },
-			error
-		} = await event.locals.supabase.auth.getUser();
-		if (error) {
-			console.warn('[HOOKS] JWT 검증 오류, 토큰 갱신 시도:', error.message);
-
-			// 토큰 갱신 시도
-			try {
-				const { data: refreshData, error: refreshError } = await event.locals.supabase.auth.refreshSession();
-				if (refreshError || !refreshData.session) {
-					console.error('[HOOKS] 토큰 갱신 실패:', refreshError?.message);
-					return { session: null, user: null };
-				}
-
-				console.log('[HOOKS] 토큰 갱신 성공');
-				return { session: refreshData.session, user: refreshData.user };
-			} catch (refreshErr) {
-				console.error('[HOOKS] 토큰 갱신 중 예외:', refreshErr.message);
+		try {
+			const {
+				data: { session },
+				error: sessionError
+			} = await event.locals.supabase.auth.getSession();
+			
+			if (sessionError) {
+				console.warn('[HOOKS] 세션 조회 오류:', sessionError.message);
 				return { session: null, user: null };
 			}
-		}
 
-		return { session, user };
+			if (!session) {
+				return { session: null, user: null };
+			}
+
+			// 세션의 user 정보 사용 (추가 JWT 검증 없이)
+			return { session, user: session.user };
+		} catch (err) {
+			console.error('[HOOKS] safeGetSession 예외:', err.message);
+			return { session: null, user: null };
+		}
 	};
 
 	// 세션 및 사용자 정보 로드

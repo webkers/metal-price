@@ -67,26 +67,11 @@
         </div>
         <h3 class="text-xl font-bold text-slate-900 mb-4">대량 처리 설비</h3>
         <p class="text-slate-600 leading-relaxed">
-          10,000㎡ 스마트 공장과 시간당 60톤 이상의 처리 설비로 대규모 물량도 안정적으로 소화합니다.
+          스마트 공정과 다단계 안전 관리 체계를 기반으로 대규모 물량도 일정하고 안정적으로 처리합니다. 입고부터 선별·가공·출하까지 전 과정이 표준화되어 결과의 일관성을 보장합니다.
         </p>
       </article>
     </div>
   </div>
 </section>
 
-<section class="py-16 lg:py-20 bg-gradient-to-r from-slate-800 to-blue-900 text-white">
-  <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-    <h2 class="text-3xl md:text-4xl font-bold mb-6">더 자세한 정보가 필요하신가요?</h2>
-    <p class="text-xl text-slate-300 mb-8 max-w-2xl mx-auto">
-      전체 고철 제품 목록을 확인하거나 프로젝트 맞춤 상담을 요청해 주세요.
-    </p>
-    <div class="flex flex-col sm:flex-row gap-4 justify-center">
-      <a href="/items" class="bg-white text-slate-900 hover:bg-gray-100 px-8 py-4 rounded-xl font-semibold text-lg transition-colors">
-        전체 제품 목록 보기
-      </a>
-      <a href="/contact" class="border-2 border-white text-white hover:bg-white hover:text-slate-900 px-8 py-4 rounded-xl font-semibold text-lg transition-colors">
-        문의하기
-      </a>
-    </div>
-  </div>
-</section>
+<!-- 개별 페이지 하단 CTA는 레이아웃 공통 푸터로 대체됨 -->

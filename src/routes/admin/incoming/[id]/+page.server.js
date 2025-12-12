@@ -3,19 +3,21 @@ import { z } from 'zod';
 
 // 입력 검증 스키마
 const IncomingItemUpdateSchema = z.object({
-	incoming_date: z.string()
-		.min(1, '입고일을 선택해주세요')
-		.regex(/^\d{4}-\d{2}-\d{2}$/, '올바른 날짜 형식이 아닙니다'),
-	item_name: z.string()
-		.min(1, '상품명을 입력해주세요')
-		.max(200, '상품명은 200자 이하여야 합니다'),
-	weight_kg: z.number()
-		.positive('중량은 0보다 커야 합니다')
-		.max(100000, '중량은 100,000kg 이하여야 합니다'),
-	unit_price: z.number()
-		.nonnegative('단가는 0 이상이어야 합니다')
-		.max(10000000, '단가는 10,000,000원 이하여야 합니다'),
-	notes: z.string().optional()
+    incoming_date: z.string()
+        .min(1, '입고일을 선택해주세요')
+        .regex(/^\d{4}-\d{2}-\d{2}$/, '올바른 날짜 형식이 아닙니다'),
+    item_name: z.string()
+        .min(1, '상품명을 입력해주세요')
+        .max(200, '상품명은 200자 이하여야 합니다'),
+    item_id: z.string().uuid().optional(),
+    weight_kg: z.number()
+        .positive('중량은 0보다 커야 합니다')
+        .max(100000, '중량은 100,000kg 이하여야 합니다'),
+    unit_price: z.number()
+        .nonnegative('단가는 0 이상이어야 합니다')
+        .max(10000000, '단가는 10,000,000원 이하여야 합니다'),
+    notes: z.string().optional(),
+    vendor_name: z.string().trim().max(200).optional()
 });
 
 /** @type {import('./$types').PageServerLoad} */
@@ -37,14 +39,16 @@ export async function load({ locals, params }) {
 		// 특정 입고 데이터 로드
 		const { data: item, error: itemError } = await supabase
 			.from('incoming_items')
-			.select(`
+            .select(`
 				id,
 				incoming_date,
 				item_name,
+				item_id,
 				weight_kg,
 				unit_price,
 				total_price,
-				notes,
+                notes,
+                vendor_name,
 				created_at,
 				updated_at
 			`)
@@ -56,13 +60,42 @@ export async function load({ locals, params }) {
 			throw error(404, '입고 기록을 찾을 수 없습니다');
 		}
 
-		return {
-			item,
-			meta: {
-				title: `입고 수정: ${item.item_name} - Metal Price Admin`,
-				description: `${item.item_name} 입고 기록을 수정합니다.`
-			}
-		};
+		// 활성 상품 및 가격 목록 (상품 변경 다이얼로그 용)
+		const { data: items } = await supabase
+			.from('items')
+			.select('*')
+			.eq('is_active', true)
+			.order('item_name', { ascending: true });
+
+		const { data: prices } = await supabase
+			.from('prices')
+			.select('*')
+			.eq('is_active', true)
+			.order('metal_name', { ascending: true });
+
+        // 기존 사용 거래처 목록 로드 (자동완성용)
+        const { data: vendorRows } = await supabase
+            .from('incoming_items')
+            .select('vendor_name')
+            .not('vendor_name', 'is', null)
+            .neq('vendor_name', '')
+            .order('vendor_name', { ascending: true })
+            .limit(100);
+
+        const vendorNames = (vendorRows || [])
+            .map((r) => r.vendor_name)
+            .filter((v, i, arr) => !!v && arr.indexOf(v) === i);
+
+        return {
+            item,
+            items: items || [],
+            prices: prices || [],
+            vendorNames,
+            meta: {
+                title: `입고 수정: ${item.item_name} - Metal Price Admin`,
+                description: `${item.item_name} 입고 기록을 수정합니다.`
+            }
+        };
 	} catch (err) {
 		console.error('Page load error:', err);
 		if (err.status) throw err; // 이미 error() 객체인 경우
@@ -74,7 +107,13 @@ export async function load({ locals, params }) {
 export const actions = {
 	// 입고 정보 수정
 	update: async ({ locals, params, request }) => {
-		const { supabase, user, profile } = locals;
+		const { supabase } = locals;
+		// 세션 재확인 및 필요시 갱신
+		const { session, user } = await locals.safeGetSession();
+		if (!session || !user) {
+			return fail(401, { error: '세션이 만료되었습니다. 다시 로그인해주세요.' });
+		}
+		const profile = locals.profile;
 		const { id } = params;
 
 		// 권한 확인
@@ -91,9 +130,13 @@ export const actions = {
 			const formData = await request.formData();
 			const incomingDate = formData.get('incoming_date')?.toString().trim();
 			const itemName = formData.get('item_name')?.toString().trim();
-			const weightKgStr = formData.get('weight_kg')?.toString();
-			const unitPriceStr = formData.get('unit_price')?.toString();
-			const notes = formData.get('notes')?.toString().trim() || null;
+            const weightKgStr = formData.get('weight_kg')?.toString();
+            const unitPriceStr = formData.get('unit_price')?.toString();
+      const notesRaw = formData.get('notes')?.toString().trim();
+      const notes = notesRaw && notesRaw.length > 0 ? notesRaw : undefined;
+      const itemIdStr = formData.get('item_id')?.toString().trim() || null;
+            const vendorNameRaw = formData.get('vendor_name')?.toString().trim();
+            const vendorName = vendorNameRaw && vendorNameRaw.length > 0 ? vendorNameRaw : undefined;
 
 			// 숫자 변환
 			const weightKg = parseFloat(weightKgStr || '0');
@@ -113,12 +156,14 @@ export const actions = {
 			}
 
 			// 스키마 검증
-			const validation = IncomingItemUpdateSchema.safeParse({
+      const validation = IncomingItemUpdateSchema.safeParse({
 				incoming_date: incomingDate,
 				item_name: itemName,
+        item_id: itemIdStr ?? undefined,
 				weight_kg: weightKg,
 				unit_price: unitPrice,
-				notes
+                notes,
+                vendor_name: vendorName
 			});
 
 			if (!validation.success) {
@@ -129,9 +174,9 @@ export const actions = {
 			}
 
 			// 존재 여부 확인
-			const { data: existing } = await supabase
+      const { data: existing } = await supabase
 				.from('incoming_items')
-				.select('item_name')
+        .select('item_name')
 				.eq('id', id)
 				.single();
 
@@ -140,14 +185,31 @@ export const actions = {
 			}
 
 			// 데이터 업데이트
-			const { data, error: updateError } = await supabase
+      // item_id가 온 경우 존재/활성 확인
+      if (itemIdStr) {
+        const { data: itemCheck, error: itemCheckError } = await supabase
+          .from('items')
+          .select('id, is_active')
+          .eq('id', itemIdStr)
+          .single();
+        if (itemCheckError || !itemCheck) {
+          return fail(400, { error: '유효하지 않은 상품입니다.' });
+        }
+        if (itemCheck.is_active === false) {
+          return fail(400, { error: '비활성 상품은 선택할 수 없습니다.' });
+        }
+      }
+
+      const { data, error: updateError } = await supabase
 				.from('incoming_items')
 				.update({
 					incoming_date: incomingDate,
 					item_name: itemName,
+          item_id: itemIdStr,
 					weight_kg: weightKg,
 					unit_price: unitPrice,
-					notes
+                    notes,
+                    vendor_name: vendorName
 				})
 				.eq('id', id)
 				.select()
@@ -170,7 +232,13 @@ export const actions = {
 
 	// 입고 기록 삭제
 	delete: async ({ locals, params }) => {
-		const { supabase, user, profile } = locals;
+		const { supabase } = locals;
+		// 세션 재확인 및 필요시 갱신
+		const { session, user } = await locals.safeGetSession();
+		if (!session || !user) {
+			return fail(401, { error: '세션이 만료되었습니다. 다시 로그인해주세요.' });
+		}
+		const profile = locals.profile;
 		const { id } = params;
 
 		// 권한 확인

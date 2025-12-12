@@ -1,22 +1,46 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 
 /** @type {import('./$types').PageServerLoad} */
-export async function load({ locals }) {
-	const { supabase, user, profile } = locals;
+export async function load({ locals, request }) {
+    const { supabase, user, profile } = locals;
 
 	// 관리자 권한 확인
 	if (!user || profile?.role !== 'admin') {
 		throw redirect(303, '/login?error=unauthorized');
 	}
 
-	try {
+    try {
+        // 기간 파라미터 파싱 (YYYY-MM-DD)
+        const url = new URL(request.url);
+        const startQ = url.searchParams.get('start');
+        const endQ = url.searchParams.get('end');
+
+        const fmt = (d) => {
+            const y = d.getFullYear();
+            const m = `${d.getMonth() + 1}`.padStart(2, '0');
+            const day = `${d.getDate()}`.padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        };
+        const isValidDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+        const addMonths = (date, months) => {
+            const d = new Date(date);
+            d.setMonth(d.getMonth() + months);
+            return d;
+        };
+
+        const today = new Date();
+        const end = isValidDate(endQ) ? endQ : fmt(today);
+        const start = isValidDate(startQ) ? startQ : fmt(addMonths(today, -1));
+
+        const [from, to] = start > end ? [end, start] : [start, end];
 		// 입고 데이터 로드 (날짜순 최신순)
-		const { data: incomingItems, error: itemsError } = await supabase
+        const { data: incomingItems, error: itemsError } = await supabase
 			.from('incoming_items')
 			.select(`
 				id,
 				incoming_date,
 				item_name,
+				vendor_name,
 				weight_kg,
 				unit_price,
 				total_price,
@@ -24,6 +48,8 @@ export async function load({ locals }) {
 				created_at,
 				updated_at
 			`)
+            .gte('incoming_date', from)
+            .lte('incoming_date', to)
 			.order('incoming_date', { ascending: false })
 			.order('created_at', { ascending: false });
 
@@ -46,9 +72,10 @@ export async function load({ locals }) {
 				: 0
 		};
 
-		return {
+        return {
 			incomingItems: incomingItems || [],
 			stats,
+            range: { start: from, end: to },
 			meta: {
 				title: '입고 관리 - Metal Price Admin',
 				description: '고철 입고 내역을 관리하고 조회합니다.'
@@ -64,7 +91,13 @@ export async function load({ locals }) {
 export const actions = {
 	// 입고 기록 삭제
 	delete: async ({ locals, request }) => {
-		const { supabase, user, profile } = locals;
+		const { supabase } = locals;
+		// 세션 재확인 및 필요시 갱신
+		const { session, user } = await locals.safeGetSession();
+		if (!session || !user) {
+			return fail(401, { error: '세션이 만료되었습니다. 다시 로그인해주세요.' });
+		}
+		const profile = locals.profile;
 
 		// 권한 확인
 		if (!user || profile?.role !== 'admin') {

@@ -97,7 +97,14 @@ export async function load({ locals }) {
 export const actions = {
 	// 새 금속 가격 추가
 	create: async ({ locals, request }) => {
-		const { supabase, user, profile } = locals;
+		const { supabase } = locals;
+
+		// 세션 재확인 및 관리자 권한 확인
+		const { session, user } = await locals.safeGetSession();
+		if (!session || !user) {
+			return fail(401, { error: '세션이 만료되었습니다. 다시 로그인해주세요' });
+		}
+		const profile = locals.profile;
 
 		// 권한 확인
 		if (!user || profile?.role !== 'admin') {
@@ -141,15 +148,14 @@ export const actions = {
 				});
 			}
 
-			// 중복 검사
-			const { data: existing } = await supabase
+			// 중복 검사(활성/비활성 무관)
+			const { data: existingAny } = await supabase
 				.from('prices')
-				.select('id')
+				.select('id, is_active')
 				.eq('metal_name', metalName)
-				.eq('is_active', true)
-				.single();
+				.maybeSingle();
 
-			if (existing) {
+			if (existingAny && existingAny.is_active === true) {
 				return fail(400, {
 					error: '이미 존재하는 금속명입니다',
 					metal_name: metalName,
@@ -157,23 +163,49 @@ export const actions = {
 				});
 			}
 
-			// 데이터 삽입
+			// 비활성 중복이 있으면 재활성화 + 가격 갱신
+			if (existingAny && existingAny.is_active === false) {
+				const { data, error: reactivateError } = await supabase
+					.from('prices')
+					.update({ is_active: true, price_per_kg: pricePerKg, updated_by: user.id })
+					.eq('id', existingAny.id)
+					.select()
+					.single();
+
+				if (reactivateError) {
+					console.error('Reactivate error:', reactivateError);
+					// UNIQUE 등 특정 에러 매핑
+					if (reactivateError.code === '23505') {
+						return fail(400, { error: '이미 존재하는 금속명입니다', metal_name: metalName, price_per_kg: priceStr });
+					}
+					return fail(500, { error: '금속 가격을 추가하는데 실패했습니다', metal_name: metalName, price_per_kg: priceStr });
+				}
+
+				return {
+					success: true,
+					message: `${metalName} 가격이 성공적으로 추가되었습니다`,
+					data
+				};
+			}
+
+			// 신규 삽입(중복 없음)
 			const { data, error: insertError } = await supabase
 				.from('prices')
 				.insert({
 					metal_name: metalName,
-					price_per_kg: pricePerKg
+					price_per_kg: pricePerKg,
+					created_by: user.id,
+					updated_by: user.id
 				})
 				.select()
 				.single();
 
 			if (insertError) {
 				console.error('Insert error:', insertError);
-				return fail(500, {
-					error: '금속 가격을 추가하는데 실패했습니다',
-					metal_name: metalName,
-					price_per_kg: priceStr
-				});
+				if (insertError.code === '23505') {
+					return fail(400, { error: '이미 존재하는 금속명입니다', metal_name: metalName, price_per_kg: priceStr });
+				}
+				return fail(500, { error: '금속 가격을 추가하는데 실패했습니다', metal_name: metalName, price_per_kg: priceStr });
 			}
 
 			return {
@@ -190,7 +222,14 @@ export const actions = {
 
 	// 금속 가격 수정
 	update: async ({ locals, request }) => {
-		const { supabase, user, profile } = locals;
+		const { supabase } = locals;
+
+		// 세션 재확인
+		const { session, user } = await locals.safeGetSession();
+		if (!session || !user) {
+			return fail(401, { error: '세션이 만료되었습니다. 다시 로그인해주세요' });
+		}
+		const profile = locals.profile;
 
 		// 권한 확인
 		if (!user || profile?.role !== 'admin') {
@@ -229,10 +268,10 @@ export const actions = {
 				});
 			}
 
-			// 존재 여부 확인
+			// 존재 여부 확인(활성 조건 유지)
 			const { data: existing } = await supabase
 				.from('prices')
-				.select('metal_name')
+				.select('metal_name, price_per_kg')
 				.eq('id', id)
 				.eq('is_active', true)
 				.single();
@@ -254,12 +293,23 @@ export const actions = {
 				return fail(400, { error: '이미 존재하는 금속명입니다' });
 			}
 
+			// previous/change 계산 (금속명 변경 없음 가정)
+			const prev = Number(existing.price_per_kg) || 0;
+			const next = pricePerKg;
+			let change_percentage = prev > 0 ? ((next - prev) / prev) * 100 : 0;
+			// DB 제약: -100 <= change_percentage <= 100
+			if (change_percentage > 100) change_percentage = 100;
+			if (change_percentage < -100) change_percentage = -100;
+
 			// 데이터 업데이트
 			const { data, error: updateError } = await supabase
 				.from('prices')
 				.update({
 					metal_name: metalName,
-					price_per_kg: pricePerKg
+					price_per_kg: next,
+					previous_price: prev,
+					change_percentage,
+					updated_by: user.id
 				})
 				.eq('id', id)
 				.select()
@@ -267,6 +317,9 @@ export const actions = {
 
 			if (updateError) {
 				console.error('Update error:', updateError);
+				if (updateError.code === '23505') {
+					return fail(400, { error: '이미 존재하는 금속명입니다' });
+				}
 				return fail(500, { error: '가격을 수정하는데 실패했습니다' });
 			}
 

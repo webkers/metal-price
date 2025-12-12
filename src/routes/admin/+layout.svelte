@@ -12,6 +12,8 @@
 		{ href: '/admin/prices', label: '금속 단가 관리', icon: '💰', description: '가격 정보 관리' },
 		{ href: '/admin/items', label: '상품 관리', icon: '📦', description: '고철 상품 관리' },
 		{ href: '/admin/categories', label: '카테고리 관리', icon: '🗂️', description: '상품 분류 관리' },
+		{ href: '/admin/incoming', label: '입고 관리', icon: '📥', description: '입고 내역 관리' },
+		{ href: '/admin/cashbook', label: '입출금 관리', icon: '💵', description: '입출금 내역 관리' },
 		{ href: '/admin/settings', label: '설정', icon: '⚙️', description: '시스템 설정' }
 	];
 

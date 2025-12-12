@@ -78,7 +78,7 @@
           <ul class="space-y-2 text-slate-400">
             <li>전화: 031-9470386</li>
             <li>핸드폰: 010-9111-5521</li>
-            <li>이메일: bimples177@gmail.com</li>
+            <li>이메일: nkmetal2025@naver.com</li>
           </ul>
         </div>
       </div>

@@ -10,6 +10,7 @@
 	let weightKg = $state('');
 	let unitPrice = $state('');
 	let notes = $state('');
+	let vendorName = $state(''); // 거래처명(선택)
 
 	// 차량 무게 상태
 	let incomingVehicleWeight = $state(''); // 입고 차량 무게
@@ -190,47 +191,108 @@
 	}
 
 	// 폼 제출
-	async function handleSubmit() {
+  import { auth } from '$lib/stores/auth';
+
+  async function handleSubmit() {
+		console.log('🚀 [SUBMIT] 입고 등록 시작');
+		
+		console.log('📋 [SUBMIT] 폼 검증 시작');
 		if (!validateForm()) {
+			console.error('❌ [SUBMIT] 폼 검증 실패:', errors);
 			// 첫 번째 에러 필드로 포커스
 			const firstError = Object.keys(errors)[0];
 			if (firstError) {
+				console.log('🎯 [SUBMIT] 첫 번째 에러 필드로 포커스:', firstError);
 				document.getElementById(firstError)?.focus();
 			}
+			// 상단에 에러 요약 표시
+			errors.submit = '입력 정보를 확인해주세요.';
 			return;
 		}
+		console.log('✅ [SUBMIT] 폼 검증 통과');
 
 		isSubmitting = true;
 		delete errors.submit;
 
 		try {
+			console.log('📦 [SUBMIT] FormData 생성 중...');
 			const formData = new FormData();
 			formData.append('incoming_date', incomingDate);
 			formData.append('item_name', itemName.trim());
+			// 선택된 상품이 있으면 item_id를 함께 전송하여 DB에 참조를 기록
+			if (selectedItem?.id) {
+				formData.append('item_id', selectedItem.id);
+				console.log('🔗 [SUBMIT] 선택된 상품 ID:', selectedItem.id);
+			}
 			formData.append('weight_kg', weightKg);
 			formData.append('unit_price', unitPrice);
 			if (notes.trim()) {
 				formData.append('notes', notes.trim());
 			}
+			if (vendorName.trim()) {
+				formData.append('vendor_name', vendorName.trim());
+			}
 
-			const response = await fetch('?/default', {
+			console.log('🌐 [SUBMIT] 서버 요청 전송 중...', {
+				incoming_date: incomingDate,
+				item_name: itemName.trim(),
+				item_id: selectedItem?.id || null,
+				weight_kg: weightKg,
+				unit_price: unitPrice,
+				vendor_name: vendorName.trim() || null
+			});
+
+      const response = await fetch('?/create', {
 				method: 'POST',
 				body: formData
 			});
 
-			if (response.ok) {
-				// 성공 시 목록 페이지로 이동
-				await goto('/admin/incoming');
-			} else {
+			console.log('📥 [SUBMIT] 서버 응답 수신:', response.status, response.statusText);
+
+		if (response.ok) {
+			console.log('✅ [SUBMIT] 등록 성공, 목록으로 이동 준비...');
+			// 서버가 성공 JSON을 반환 -> 약간 대기 후 캐시 우회를 위해 ts 파라미터를 붙여 이동
+			try {
 				const result = await response.json();
-				errors.submit = result.error || '입고 등록에 실패했습니다.';
+				console.log('📄 [SUBMIT] 응답 본문:', result);
+			} catch (e) {
+				console.log('⚠️ [SUBMIT] 응답 파싱 실패(무시):', e);
 			}
+			await new Promise((r) => setTimeout(r, 400));
+			const ts = Date.now();
+			console.log('🔄 [SUBMIT] 페이지 이동:', `/admin/incoming?ts=${ts}`);
+			await goto(`/admin/incoming?ts=${ts}`);
+		} else {
+			console.error('❌ [SUBMIT] 서버 응답 오류:', response.status);
+			try {
+				const result = await response.json();
+				console.error('📄 [SUBMIT] 에러 응답 본문:', result);
+				// SvelteKit form action response 형식 처리
+				const errorMsg = result?.data?.error || result?.error || result?.message;
+				errors.submit = typeof errorMsg === 'string' ? errorMsg : '입고 등록에 실패했습니다.';
+				
+				// 401 세션 만료 시 로그인 페이지로 안내
+				if (response.status === 401) {
+					errors.submit = errorMsg || '세션이 만료되었습니다. 다시 로그인해주세요.';
+					// 3초 후 자동으로 로그인 페이지로 이동
+					setTimeout(() => {
+						window.location.href = '/login?redirectTo=' + encodeURIComponent(window.location.pathname);
+					}, 3000);
+				}
+			} catch (parseError) {
+				console.error('💥 [SUBMIT] 응답 파싱 실패:', parseError);
+				errors.submit = response.status === 401 
+					? '세션이 만료되었습니다. 다시 로그인해주세요.'
+					: `서버 오류 (HTTP ${response.status})`;
+			}
+		}
 
 		} catch (error) {
-			console.error('입고 등록 실패:', error);
+			console.error('💥 [SUBMIT] 예외 발생:', error);
 			errors.submit = '서버 오류가 발생했습니다.';
 		} finally {
 			isSubmitting = false;
+			console.log('🏁 [SUBMIT] 처리 완료, isSubmitting:', isSubmitting);
 		}
 	}
 
@@ -515,6 +577,28 @@
 					<path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zM8 7a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zM14 4a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z" />
 				</svg>
 				<h2 class="text-lg font-semibold notion-text-primary">중량 및 단가 정보</h2>
+			</div>
+
+			<!-- 거래처 입력(선택) -->
+			<div class="mb-6">
+				<label for="vendorName" class="block text-sm font-medium notion-text-secondary mb-2">
+					거래처 (선택)
+				</label>
+				<input
+					type="text"
+					id="vendorName"
+					list="vendor-options"
+					bind:value={vendorName}
+					placeholder="예: 00자원, 00상사"
+					class="w-full px-4 py-2.5 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
+				/>
+				<datalist id="vendor-options">
+					{#if data.vendorNames}
+						{#each data.vendorNames as name}
+							<option value={name}></option>
+						{/each}
+					{/if}
+				</datalist>
 			</div>
 
 			<!-- 상품 선택 버튼 -->
@@ -911,7 +995,13 @@
 					</button>
 				</div>
 			</div>
-			<div class="modal-backdrop" onclick={closeItemDialog}></div>
+			<button
+				type="button"
+				class="modal-backdrop"
+				onclick={closeItemDialog}
+				aria-label="닫기"
+				onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); closeItemDialog(); } }}
+			></button>
 		</div>
 	{/if}
 </div>

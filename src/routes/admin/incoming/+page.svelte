@@ -2,11 +2,13 @@
 	import { enhance } from '$app/forms';
 	import { supabase } from '$lib/supabase.js';
 	import { onMount } from 'svelte';
+import { goto } from '$app/navigation';
 
 	// 서버에서 전달받은 데이터
 	let { data } = $props();
 	let incomingItems = $state(data.incomingItems || []);
 	let stats = $state(data.stats || {});
+  let range = $state(data.range || {});
 
 	// UI 상태
 	let searchQuery = $state('');
@@ -14,6 +16,21 @@
 	let isSubmitting = $state(false);
 	let actionMessage = $state('');
 	let deleteConfirmId = $state(null);
+
+  // 날짜 범위 상태 (서버 기본값 반영)
+  let startDate = $state(data.range?.start || '');
+  let endDate = $state(data.range?.end || '');
+
+  // 서버에서 data가 갱신되면 로컬 상태 동기화 (자기참조 방지)
+  $effect(() => {
+    const newData = data;
+    const newRange = newData.range || {};
+    incomingItems = newData.incomingItems || [];
+    stats = newData.stats || {};
+    range = newRange;
+    startDate = newRange.start || '';
+    endDate = newRange.end || '';
+  });
 
 	// 실시간 업데이트 구독
 	let subscription = $state(null);
@@ -42,19 +59,30 @@
 	// 실시간 변경 처리
 	function handleRealtimeChange(payload) {
 		const { eventType, new: newRecord, old: oldRecord } = payload;
+  const withinRange = (d) => {
+    if (!range?.start || !range?.end) return true;
+    return d >= range.start && d <= range.end;
+  };
 
-		switch (eventType) {
+  switch (eventType) {
 			case 'INSERT':
-				incomingItems = [newRecord, ...incomingItems];
+      if (withinRange(newRecord.incoming_date)) {
+        incomingItems = [newRecord, ...incomingItems];
+      }
 				showMessage('새 입고가 등록되었습니다.', 'success');
 				break;
 			case 'UPDATE':
-				const index = incomingItems.findIndex(item => item.id === newRecord.id);
-				if (index !== -1) {
-					incomingItems[index] = newRecord;
-				} else {
-					incomingItems = [newRecord, ...incomingItems];
-				}
+      if (withinRange(newRecord.incoming_date)) {
+        const index = incomingItems.findIndex(item => item.id === newRecord.id);
+        if (index !== -1) {
+          incomingItems[index] = newRecord;
+        } else {
+          incomingItems = [newRecord, ...incomingItems];
+        }
+      } else {
+        // 범위 밖으로 이동한 경우 목록에서 제거
+        incomingItems = incomingItems.filter(item => item.id !== newRecord.id);
+      }
 				break;
 			case 'DELETE':
 				incomingItems = incomingItems.filter(item => item.id !== oldRecord.id);
@@ -77,6 +105,58 @@
 				: 0
 		};
 	}
+
+  // 날짜 유틸
+  function fmt(date) {
+    const y = date.getFullYear();
+    const m = `${date.getMonth() + 1}`.padStart(2, '0');
+    const d = `${date.getDate()}`.padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  function addMonths(date, months) {
+    const d = new Date(date);
+    d.setMonth(d.getMonth() + months);
+    return d;
+  }
+  async function applyRange(s, e) {
+    const params = new URLSearchParams({ start: s, end: e });
+    await goto(`/admin/incoming?${params.toString()}` , { invalidateAll: true });
+  }
+  function onDateChange() {
+    if (startDate && endDate) {
+      const from = startDate > endDate ? endDate : startDate;
+      const to = startDate > endDate ? startDate : endDate;
+      applyRange(from, to);
+    }
+  }
+  function onDateInput() {
+    // 일부 브라우저에서 date picker 선택 직후 change가 늦게 발생할 수 있어 보조로 사용
+    if (startDate && endDate) {
+      const from = startDate > endDate ? endDate : startDate;
+      const to = startDate > endDate ? startDate : endDate;
+      applyRange(from, to);
+    }
+  }
+  function applyCurrentRange() {
+    if (!startDate || !endDate) return;
+    const from = startDate > endDate ? endDate : startDate;
+    const to = startDate > endDate ? startDate : endDate;
+    applyRange(from, to);
+  }
+  function resetToDefault() {
+    const end = new Date();
+    const start = addMonths(end, -1);
+    startDate = fmt(start);
+    endDate = fmt(end);
+    applyRange(startDate, endDate);
+  }
+  function quickSet(months) {
+    const end = new Date();
+    const start = addMonths(end, -months);
+    startDate = fmt(start);
+    endDate = fmt(end);
+    applyRange(startDate, endDate);
+  }
 
 	// 메시지 표시
 	function showMessage(message, type = 'success') {
@@ -197,7 +277,7 @@
 	</div>
 
 	<!-- Search and Filter Bar -->
-	<div class="notion-card mb-6">
+    <div class="notion-card mb-6">
 		<div class="flex flex-col md:flex-row gap-4">
 			<div class="flex-1 relative">
 				<div class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">
@@ -241,7 +321,44 @@
 						<path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
 					</svg>
 				</div>
+            </div>
+		</div>
+	</div>
+
+	<!-- Date Range Bar -->
+	<div class="notion-card mb-6">
+		<div class="flex flex-col md:flex-row md:items-end gap-4">
+			<div>
+				<label for="startDate" class="block text-sm font-medium notion-text-secondary mb-1">시작일</label>
+				<input
+					id="startDate"
+					type="date"
+					bind:value={startDate}
+					onchange={onDateChange}
+            oninput={onDateInput}
+					class="px-3 py-2 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 w-44 md:w-52"
+				/>
 			</div>
+			<div>
+				<label for="endDate" class="block text-sm font-medium notion-text-secondary mb-1">종료일</label>
+				<input
+					id="endDate"
+					type="date"
+					bind:value={endDate}
+					onchange={onDateChange}
+            oninput={onDateInput}
+					class="px-3 py-2 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 w-44 md:w-52"
+				/>
+			</div>
+        <div class="flex-1"></div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="px-3 py-2 text-sm border notion-border rounded-md hover:bg-gray-50" onclick={() => quickSet(1)} aria-label="최근 1개월">1개월</button>
+          <button type="button" class="px-3 py-2 text-sm border notion-border rounded-md hover:bg-gray-50" onclick={() => quickSet(3)} aria-label="최근 3개월">3개월</button>
+          <button type="button" class="px-3 py-2 text-sm border notion-border rounded-md hover:bg-gray-50" onclick={() => quickSet(6)} aria-label="최근 6개월">6개월</button>
+          <button type="button" class="px-3 py-2 text-sm border notion-border rounded-md hover:bg-gray-50" onclick={() => quickSet(12)} aria-label="최근 1년">1년</button>
+          <button type="button" class="px-3 py-2 text-sm border notion-border rounded-md hover:bg-gray-50" onclick={applyCurrentRange} aria-label="기간 적용">적용</button>
+          <button type="button" class="px-3 py-2 text-sm border notion-border rounded-md hover:bg-gray-50" onclick={resetToDefault} aria-label="기간 초기화">초기화</button>
+        </div>
 		</div>
 	</div>
 
@@ -287,13 +404,16 @@
 	<div class="notion-card overflow-hidden">
 		<div class="overflow-x-auto">
 			<table class="w-full">
-				<thead class="bg-gray-50 border-b notion-border">
+				<thead class="bg-gray-50 border-b border-gray-100">
 					<tr>
 						<th class="px-4 md:px-6 py-3 text-left text-xs font-medium notion-text-secondary uppercase tracking-wider">
 							입고일
 						</th>
 						<th class="px-4 md:px-6 py-3 text-left text-xs font-medium notion-text-secondary uppercase tracking-wider">
 							상품명
+						</th>
+						<th class="hidden sm:table-cell px-4 md:px-6 py-3 text-left text-xs font-medium notion-text-secondary uppercase tracking-wider">
+							거래처
 						</th>
 						<th class="px-4 md:px-6 py-3 text-right text-xs font-medium notion-text-secondary uppercase tracking-wider">
 							중량 (kg)
@@ -312,7 +432,7 @@
 						</th>
 					</tr>
 				</thead>
-				<tbody class="bg-white divide-y notion-border">
+				<tbody class="bg-white divide-y divide-gray-100">
 					{#each filteredItems as item (item.id)}
 						<tr class="hover:bg-gray-50 transition-colors">
 							<td class="px-4 md:px-6 py-4 whitespace-nowrap text-sm notion-text-primary">
@@ -326,6 +446,9 @@
 										{item.notes}
 									</div>
 								{/if}
+							</td>
+							<td class="hidden sm:table-cell px-4 md:px-6 py-4 whitespace-nowrap text-sm notion-text-tertiary">
+								{item.vendor_name || '-'}
 							</td>
 							<td class="px-4 md:px-6 py-4 whitespace-nowrap text-sm notion-text-primary text-right font-medium">
 								{formatWeight(item.weight_kg)}
@@ -341,12 +464,13 @@
 							</td>
 							<td class="px-4 md:px-6 py-4 whitespace-nowrap text-center text-sm">
 								<div class="flex justify-center gap-2">
-									<a href="/admin/incoming/{item.id}">
-										<button
-											class="p-2 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
-											aria-label="수정"
-											title="수정"
-										>
+                                    <a href="/admin/incoming/{item.id}" aria-label="입고 기록 수정">
+                                        <button
+                                            class="p-2 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                                            aria-label="수정"
+                                            title="수정"
+                                            type="button"
+                                        >
 											<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
 												<path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
 											</svg>
@@ -397,16 +521,16 @@
 
 	<!-- 삭제 확인 모달 -->
 	{#if deleteConfirmId}
-		<div
-			class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50 animate-fade-in"
-			onclick={closeDeleteConfirm}
-			role="dialog"
-			aria-modal="true"
-			aria-labelledby="delete-dialog-title"
-		>
+        <div
+            class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50 animate-fade-in"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-dialog-title"
+            tabindex="-1"
+        >
 			<div
 				class="bg-white rounded-lg shadow-xl max-w-md w-full p-6 animate-slide-up"
-				onclick={(e) => e.stopPropagation()}
+                role="document"
 			>
 				<div class="flex items-start gap-4">
 					<div class="flex-shrink-0">
@@ -414,7 +538,14 @@
 							<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
 								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
 							</svg>
-						</div>
+            </div>
+            <button
+                type="button"
+                class="absolute inset-0 w-full h-full cursor-default"
+                aria-label="닫기"
+                onclick={closeDeleteConfirm}
+                onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); closeDeleteConfirm(); } }}
+            ></button>
 					</div>
 					<div class="flex-1">
 						<h3 id="delete-dialog-title" class="text-lg font-semibold notion-text-primary mb-2">

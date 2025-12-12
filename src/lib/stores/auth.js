@@ -486,29 +486,52 @@ function createAuthStore() {
 		 * 토큰 만료 체크 및 자동 갱신
 		 */
 		async checkAndRefreshToken() {
-			if (!supabase) return false;
+			console.log('🔍 [AUTH_STORE] checkAndRefreshToken 시작');
+			
+			if (!browser) {
+				console.log('⚠️ [AUTH_STORE] 브라우저 환경 아님, false 반환');
+				return false;
+			}
+
+			if (!supabase) {
+				console.error('❌ [AUTH_STORE] supabase 클라이언트 없음, false 반환');
+				return false;
+			}
 
 			try {
+				console.log('📡 [AUTH_STORE] getSession 호출 중...');
 				const { data: { session }, error } = await supabase.auth.getSession();
 
-				if (error || !session) {
-					console.log('🔍 [AUTH_STORE] 세션 없음 또는 오류');
+				if (error) {
+					console.error('❌ [AUTH_STORE] getSession 에러:', error);
 					return false;
 				}
 
+				if (!session) {
+					console.log('🔍 [AUTH_STORE] 세션 없음');
+					return false;
+				}
+
+				console.log('✅ [AUTH_STORE] 세션 확인됨, 만료 시간 체크');
 				// 토큰 만료 5분 전에 갱신
 				const expiresAt = session.expires_at * 1000; // 밀리초로 변환
 				const fiveMinutesFromNow = Date.now() + (5 * 60 * 1000);
+				const timeUntilExpiry = expiresAt - Date.now();
+
+				console.log(`⏱️ [AUTH_STORE] 토큰 만료까지: ${Math.floor(timeUntilExpiry / 1000 / 60)}분`);
 
 				if (expiresAt <= fiveMinutesFromNow) {
 					console.log('⏰ [AUTH_STORE] 토큰이 곧 만료됩니다, 자동 갱신 시도');
 					const result = await this.refreshSession();
-					return result.error === null;
+					const success = result.error === null;
+					console.log(success ? '✅ [AUTH_STORE] 토큰 갱신 성공' : '❌ [AUTH_STORE] 토큰 갱신 실패');
+					return success;
 				}
 
+				console.log('✅ [AUTH_STORE] 토큰이 유효함, true 반환');
 				return true; // 토큰이 유효함
 			} catch (error) {
-				console.error('💥 [AUTH_STORE] 토큰 체크 중 오류:', error.message);
+				console.error('💥 [AUTH_STORE] 토큰 체크 중 예외:', error);
 				return false;
 			}
 		},

@@ -100,11 +100,22 @@ export async function load({ locals, params }) {
 export const actions = {
 	// 상품 정보 수정 (전체 정보 포함)
 	update: async ({ locals, params, request }) => {
-		const { supabase, user, profile } = locals;
+		const { supabase } = locals;
 		const { id } = params;
 
+		// 세션 재확인
+		const { session, user } = await locals.safeGetSession();
+		if (!session || !user) {
+			console.log('❌ [ITEMS UPDATE] 세션 없음');
+			return fail(401, { error: '세션이 만료되었습니다. 다시 로그인해주세요.' });
+		}
+
+		const profile = locals.profile;
+		console.log('✅ [ITEMS UPDATE] 세션 유효, 사용자:', user?.id);
+
 		// 권한 확인
-		if (!user || profile?.role !== 'admin') {
+		if (profile?.role !== 'admin') {
+			console.log('❌ [ITEMS UPDATE] 권한 없음');
 			return fail(403, { error: '관리자 권한이 필요합니다' });
 		}
 
@@ -279,11 +290,22 @@ export const actions = {
 
 	// 상품 삭제 (소프트 삭제)
 	delete: async ({ locals, params }) => {
-		const { supabase, user, profile } = locals;
+		const { supabase } = locals;
 		const { id } = params;
 
+		// 세션 재확인
+		const { session, user } = await locals.safeGetSession();
+		if (!session || !user) {
+			console.log('❌ [ITEMS DELETE] 세션 없음');
+			return fail(401, { error: '세션이 만료되었습니다. 다시 로그인해주세요.' });
+		}
+
+		const profile = locals.profile;
+		console.log('✅ [ITEMS DELETE] 세션 유효, 사용자:', user?.id);
+
 		// 권한 확인
-		if (!user || profile?.role !== 'admin') {
+		if (profile?.role !== 'admin') {
+			console.log('❌ [ITEMS DELETE] 권한 없음');
 			return fail(403, { error: '관리자 권한이 필요합니다' });
 		}
 
