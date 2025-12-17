@@ -3,7 +3,6 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { auth, user, profile, isLoading } from '$lib/stores/auth';
-	import { browser } from '$app/environment';
 
 	let { data } = $props();
 
@@ -13,6 +12,7 @@
 		{ href: '/admin/items', label: '상품 관리', icon: '📦', description: '고철 상품 관리' },
 		{ href: '/admin/categories', label: '카테고리 관리', icon: '🗂️', description: '상품 분류 관리' },
 		{ href: '/admin/incoming', label: '입고 관리', icon: '📥', description: '입고 내역 관리' },
+		{ href: '/admin/elevator-bids', label: '엘리베이터 입찰', icon: '🛗', description: '입찰 정보 관리' },
 		{ href: '/admin/cashbook', label: '입출금 관리', icon: '💵', description: '입출금 내역 관리' },
 		{ href: '/admin/calendar', label: '일정 관리', icon: '📅', description: '캘린더 일정 관리' },
 		{ href: '/admin/settings', label: '설정', icon: '⚙️', description: '시스템 설정' }
@@ -36,48 +36,26 @@
 
 	let displayEmail = $derived(userData?.email || 'admin@example.com');
 
-	// 세션 모니터링 및 자동 갱신
-	let sessionCheckInterval = null;
-
-	// 컴포넌트 마운트 시 인증 스토어 초기화 및 세션 모니터링 시작
+	// 컴포넌트 마운트 시 인증 스토어 초기화
 	onMount(() => {
 		if (data?.session && !$user) {
 			auth.initialize();
 		}
-
-		// 관리자 페이지에서 5분마다 세션 유효성 검사
-		if (browser) {
-			sessionCheckInterval = setInterval(async () => {
-				const isTokenValid = await auth.checkAndRefreshToken();
-				if (!isTokenValid) {
-					console.warn('🚨 세션 만료 감지 - 로그인 페이지로 리다이렉트');
-					clearInterval(sessionCheckInterval);
-					await goto('/login?error=session_expired&redirectTo=' + encodeURIComponent($page.url.pathname));
-				}
-			}, 5 * 60 * 1000); // 5분마다
-		}
-
-		// 정리 함수 반환
-		return () => {
-			if (sessionCheckInterval) {
-				clearInterval(sessionCheckInterval);
-			}
-		};
+		// 세션 관리는 Supabase의 autoRefreshToken에 위임
 	});
 
 	// 로그아웃 처리
 	async function handleSignOut() {
+		console.log('🚪 [ADMIN] 로그아웃 시작');
 		try {
-			const { error } = await auth.signOut();
-			if (error) {
-				console.error('로그아웃 에러:', error);
-				return;
-			}
-
-			// 로그인 페이지로 리다이렉트
-			await goto('/login');
+			await auth.signOut();
+			console.log('🚪 [ADMIN] signOut 완료, 리다이렉트 시도');
+			await goto('/login', { replaceState: true, invalidateAll: true });
+			console.log('🚪 [ADMIN] goto 완료');
 		} catch (error) {
-			console.error('로그아웃 처리 중 오류:', error);
+			console.error('🚪 [ADMIN] 로그아웃 중 오류:', error);
+			// 오류가 발생해도 강제로 이동
+			window.location.href = '/login';
 		}
 	}
 </script>

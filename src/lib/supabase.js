@@ -20,8 +20,9 @@ export function createSupabaseServerClient(event) {
 							sameSite: 'lax'
 						});
 					});
-				} catch {
-					// SSR 환경에서는 쿠키 설정이 실패할 수 있음
+				} catch (error) {
+					// SSR 스트리밍 중에는 쿠키 설정이 실패할 수 있음
+					console.warn('[SUPABASE] 쿠키 설정 실패:', error?.message || 'Unknown error');
 				}
 			}
 		}

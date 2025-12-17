@@ -251,8 +251,8 @@
 
 			console.log('✅ 상품 등록 성공:', insertResult);
 
-			// 성공 시 목록 페이지로 이동
-			await goto('/admin/items');
+			// 성공 시 목록 페이지로 이동 (데이터 새로고침 포함)
+			await goto('/admin/items', { invalidateAll: true });
 
 		} catch (error) {
 			console.error('💥 상품 등록 실패:', error);
@@ -309,6 +309,17 @@
 <svelte:head>
 	<title>신규 상품 등록 - Metal Price Admin</title>
 </svelte:head>
+
+<!-- 등록 중 오버레이 -->
+{#if isSubmitting}
+	<div class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+		<div class="bg-white rounded-lg p-8 flex flex-col items-center gap-4 shadow-xl">
+			<div class="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+			<p class="text-lg font-medium text-gray-700">상품 등록 중...</p>
+			<p class="text-sm text-gray-500">잠시만 기다려주세요</p>
+		</div>
+	</div>
+{/if}
 
 <div class="max-w-4xl">
 	<!-- Header -->

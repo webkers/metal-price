@@ -29,6 +29,7 @@
 		{ label: '대시보드', href: '/admin', icon: '📊', active: true },
 		{ label: '금속 단가 관리', href: '/admin/prices', icon: '💰', active: false },
 		{ label: '상품 관리', href: '/admin/items', icon: '📦', active: false },
+		{ label: '엘리베이터 입찰', href: '/admin/elevator-bids', icon: '🛗', active: false },
 		{ label: '견적 내역', href: '/admin/quotes', icon: '📋', active: false },
 		{ label: '설정', href: '/admin/settings', icon: '⚙️', active: false }
 	];
