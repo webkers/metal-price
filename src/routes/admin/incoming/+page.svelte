@@ -2,7 +2,8 @@
 	import { enhance } from '$app/forms';
 	import { supabase } from '$lib/supabase.js';
 	import { onMount } from 'svelte';
-import { goto } from '$app/navigation';
+	import { goto } from '$app/navigation';
+	import WeightCertificate from '$lib/components/admin/WeightCertificate.svelte';
 
 	// 서버에서 전달받은 데이터
 	let { data } = $props();
@@ -13,6 +14,7 @@ import { goto } from '$app/navigation';
 	// UI 상태
 	let searchQuery = $state('');
 	let selectedFilter = $state('all');
+	let typeFilter = $state(data.typeFilter || 'all'); // 거래 유형 필터
 	let isSubmitting = $state(false);
 	let actionMessage = $state('');
 	let deleteConfirmId = $state(null);
@@ -69,7 +71,8 @@ import { goto } from '$app/navigation';
       if (withinRange(newRecord.incoming_date)) {
         incomingItems = [newRecord, ...incomingItems];
       }
-				showMessage('새 입고가 등록되었습니다.', 'success');
+				const insertLabel = newRecord.transaction_type === 'outgoing' ? '출고' : '입고';
+				showMessage(`새 ${insertLabel}가 등록되었습니다.`, 'success');
 				break;
 			case 'UPDATE':
       if (withinRange(newRecord.incoming_date)) {
@@ -86,7 +89,8 @@ import { goto } from '$app/navigation';
 				break;
 			case 'DELETE':
 				incomingItems = incomingItems.filter(item => item.id !== oldRecord.id);
-				showMessage('입고 기록이 삭제되었습니다.', 'info');
+				const deleteLabel = oldRecord?.transaction_type === 'outgoing' ? '출고' : '입고';
+				showMessage(`${deleteLabel} 기록이 삭제되었습니다.`, 'info');
 				break;
 		}
 
@@ -158,6 +162,16 @@ import { goto } from '$app/navigation';
     applyRange(startDate, endDate);
   }
 
+  // 거래 유형 필터 변경
+  async function changeTypeFilter(newType) {
+    typeFilter = newType;
+    const params = new URLSearchParams();
+    if (startDate) params.set('start', startDate);
+    if (endDate) params.set('end', endDate);
+    if (newType !== 'all') params.set('type', newType);
+    await goto(`/admin/incoming?${params.toString()}`, { invalidateAll: true });
+  }
+
 	// 메시지 표시
 	function showMessage(message, type = 'success') {
 		actionMessage = { text: message, type };
@@ -209,6 +223,17 @@ import { goto } from '$app/navigation';
 		}).format(weight || 0);
 	}
 
+	// 계량확인서 모달 상태
+	let certificateItem = $state(null);
+
+	function openCertificate(item) {
+		certificateItem = item;
+	}
+
+	function closeCertificate() {
+		certificateItem = null;
+	}
+
 	// 삭제 확인 모달 열기
 	function openDeleteConfirm(id) {
 		deleteConfirmId = id;
@@ -239,9 +264,13 @@ import { goto } from '$app/navigation';
 
 	// 키보드 단축키
 	function handleKeydown(event) {
-		// ESC로 삭제 모달 닫기
-		if (event.key === 'Escape' && deleteConfirmId) {
-			closeDeleteConfirm();
+		// ESC로 모달 닫기
+		if (event.key === 'Escape') {
+			if (certificateItem) {
+				closeCertificate();
+			} else if (deleteConfirmId) {
+				closeDeleteConfirm();
+			}
 		}
 		// Ctrl/Cmd + K로 검색 포커스
 		if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
@@ -249,10 +278,30 @@ import { goto } from '$app/navigation';
 			document.getElementById('searchInput')?.focus();
 		}
 	}
+
+	// 입/출금 등록 URL 생성 (입/출고 → 입출금 연동)
+	function getCashbookUrl(item) {
+		const isOutgoing = item.transaction_type === 'outgoing';
+		// 출고 → 돈이 들어옴 (입금), 입고 → 돈이 나감 (출금)
+		const cashbookType = isOutgoing ? 'income' : 'expense';
+		const cashbookCategory = isOutgoing ? '출고' : '입고';
+		const amount = item.total_price || (item.weight_kg * item.unit_price);
+		const notesText = `${item.item_name} ${formatWeight(item.weight_kg)}kg X ${Number(item.unit_price).toLocaleString()}`;
+
+		const params = new URLSearchParams({
+			type: cashbookType,
+			category: cashbookCategory,
+			amount: String(Math.round(amount)),
+			notes: notesText,
+			from_incoming: item.id
+		});
+
+		return `/admin/cashbook/new?${params.toString()}`;
+	}
 </script>
 
 <svelte:head>
-	<title>입고 관리 - Metal Price Admin</title>
+	<title>입출고 관리 - Metal Price Admin</title>
 </svelte:head>
 
 <svelte:window onkeydown={handleKeydown} />
@@ -261,16 +310,24 @@ import { goto } from '$app/navigation';
 	<!-- Header -->
 	<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
 		<div>
-			<h1 class="text-2xl font-bold notion-text-primary mb-2">📦 입고 관리</h1>
-			<p class="notion-text-secondary">고철 입고 내역을 관리하고 조회합니다.</p>
+			<h1 class="text-2xl font-bold notion-text-primary mb-2">📦 입출고 관리</h1>
+			<p class="notion-text-secondary">고철 입출고 내역을 관리하고 조회합니다.</p>
 		</div>
-		<div>
-			<a href="/admin/incoming/new" class="block">
-				<button class="notion-button flex items-center justify-center gap-2 w-full md:w-auto">
+		<div class="flex flex-col sm:flex-row gap-2">
+			<a href="/admin/incoming/new?type=incoming" class="block">
+				<button class="flex items-center justify-center gap-2 w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors">
 					<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
 						<path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
 					</svg>
-					<span>새 입고 등록</span>
+					<span>📥 입고 등록</span>
+				</button>
+			</a>
+			<a href="/admin/incoming/new?type=outgoing" class="block">
+				<button class="flex items-center justify-center gap-2 w-full px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-md transition-colors">
+					<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+						<path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
+					</svg>
+					<span>📤 출고 등록</span>
 				</button>
 			</a>
 		</div>
@@ -362,41 +419,88 @@ import { goto } from '$app/navigation';
 		</div>
 	</div>
 
+	<!-- Transaction Type Filter Tabs -->
+	<div class="flex gap-2 mb-6">
+		<button
+			type="button"
+			class="px-4 py-2 rounded-md text-sm font-medium transition-colors {typeFilter === 'all' ? 'bg-gray-800 text-white' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'}"
+			onclick={() => changeTypeFilter('all')}
+		>
+			전체 ({stats.total?.count || 0})
+		</button>
+		<button
+			type="button"
+			class="px-4 py-2 rounded-md text-sm font-medium transition-colors {typeFilter === 'incoming' ? 'bg-green-600 text-white' : 'bg-green-50 hover:bg-green-100 text-green-700'}"
+			onclick={() => changeTypeFilter('incoming')}
+		>
+			📥 입고 ({stats.incoming?.count || 0})
+		</button>
+		<button
+			type="button"
+			class="px-4 py-2 rounded-md text-sm font-medium transition-colors {typeFilter === 'outgoing' ? 'bg-orange-500 text-white' : 'bg-orange-50 hover:bg-orange-100 text-orange-700'}"
+			onclick={() => changeTypeFilter('outgoing')}
+		>
+			📤 출고 ({stats.outgoing?.count || 0})
+		</button>
+	</div>
+
 	<!-- Summary Stats -->
 	<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-8">
-		<div class="notion-card text-center hover:shadow-md transition-shadow">
+		<!-- 입고 총계 -->
+		<div class="notion-card text-center hover:shadow-md transition-shadow border-l-4 border-green-500">
 			<div class="flex items-center justify-center mb-2">
-				<span class="text-3xl">📊</span>
+				<span class="text-3xl">📥</span>
 			</div>
-			<div class="text-2xl font-bold notion-text-primary mb-1">{stats.total_items}</div>
-			<div class="notion-text-secondary text-sm">총 입고 건수</div>
+			<div class="text-2xl font-bold text-green-600 mb-1">
+				{formatWeight(stats.incoming?.netWeight || 0)} kg
+			</div>
+			{#if stats.incoming?.deduction > 0}
+				<div class="text-xs text-green-600 mb-1">
+					(총 {formatWeight(stats.incoming?.weight || 0)} - 감량 {formatWeight(stats.incoming?.deduction || 0)})
+				</div>
+			{/if}
+			<div class="text-sm text-green-700 font-medium mb-1">
+				{formatPrice(stats.incoming?.value || 0)}
+			</div>
+			<div class="notion-text-secondary text-sm">입고 ({stats.incoming?.count || 0}건)</div>
 		</div>
-		<div class="notion-card text-center hover:shadow-md transition-shadow">
+		<!-- 출고 총계 -->
+		<div class="notion-card text-center hover:shadow-md transition-shadow border-l-4 border-orange-500">
+			<div class="flex items-center justify-center mb-2">
+				<span class="text-3xl">📤</span>
+			</div>
+			<div class="text-2xl font-bold text-orange-600 mb-1">
+				{formatWeight(stats.outgoing?.netWeight || 0)} kg
+			</div>
+			{#if stats.outgoing?.deduction > 0}
+				<div class="text-xs text-orange-600 mb-1">
+					(총 {formatWeight(stats.outgoing?.weight || 0)} - 감량 {formatWeight(stats.outgoing?.deduction || 0)})
+				</div>
+			{/if}
+			<div class="text-sm text-orange-700 font-medium mb-1">
+				{formatPrice(stats.outgoing?.value || 0)}
+			</div>
+			<div class="notion-text-secondary text-sm">출고 ({stats.outgoing?.count || 0}건)</div>
+		</div>
+		<!-- 순 재고 (입고 - 출고) -->
+		<div class="notion-card text-center hover:shadow-md transition-shadow border-l-4 border-blue-500">
 			<div class="flex items-center justify-center mb-2">
 				<span class="text-3xl">⚖️</span>
 			</div>
-			<div class="text-2xl font-bold notion-text-primary mb-1">
-				{formatWeight(stats.total_weight)} kg
+			<div class="text-2xl font-bold {(stats.net?.weight || 0) >= 0 ? 'text-blue-600' : 'text-red-600'} mb-1">
+				{formatWeight(stats.net?.weight || 0)} kg
 			</div>
-			<div class="notion-text-secondary text-sm">총 입고 중량</div>
+			<div class="notion-text-secondary text-sm">순 재고 (실중량)</div>
 		</div>
-		<div class="notion-card text-center hover:shadow-md transition-shadow">
+		<!-- 순이익 (출고 - 입고) -->
+		<div class="notion-card text-center hover:shadow-md transition-shadow border-l-4 border-purple-500">
 			<div class="flex items-center justify-center mb-2">
 				<span class="text-3xl">💰</span>
 			</div>
-			<div class="text-2xl font-bold notion-text-primary mb-1">
-				{formatPrice(stats.total_value)}
+			<div class="text-2xl font-bold {(stats.net?.profit || 0) >= 0 ? 'text-purple-600' : 'text-red-600'} mb-1">
+				{formatPrice(stats.net?.profit || 0)}
 			</div>
-			<div class="notion-text-secondary text-sm">총 입고 금액</div>
-		</div>
-		<div class="notion-card text-center hover:shadow-md transition-shadow">
-			<div class="flex items-center justify-center mb-2">
-				<span class="text-3xl">📈</span>
-			</div>
-			<div class="text-2xl font-bold notion-text-primary mb-1">
-				{formatPrice(stats.avg_unit_price)}
-			</div>
-			<div class="notion-text-secondary text-sm">평균 단가</div>
+			<div class="notion-text-secondary text-sm">순이익</div>
 		</div>
 	</div>
 
@@ -407,7 +511,10 @@ import { goto } from '$app/navigation';
 				<thead class="bg-gray-50 border-b border-gray-100">
 					<tr>
 						<th class="px-4 md:px-6 py-3 text-left text-xs font-medium notion-text-secondary uppercase tracking-wider">
-							입고일
+							거래일
+						</th>
+						<th class="px-4 md:px-6 py-3 text-center text-xs font-medium notion-text-secondary uppercase tracking-wider">
+							유형
 						</th>
 						<th class="px-4 md:px-6 py-3 text-left text-xs font-medium notion-text-secondary uppercase tracking-wider">
 							상품명
@@ -417,6 +524,9 @@ import { goto } from '$app/navigation';
 						</th>
 						<th class="px-4 md:px-6 py-3 text-right text-xs font-medium notion-text-secondary uppercase tracking-wider">
 							중량 (kg)
+						</th>
+						<th class="hidden lg:table-cell px-6 py-3 text-right text-xs font-medium notion-text-secondary uppercase tracking-wider">
+							감량 (kg)
 						</th>
 						<th class="hidden md:table-cell px-6 py-3 text-right text-xs font-medium notion-text-secondary uppercase tracking-wider">
 							단가 (원/kg)
@@ -438,6 +548,17 @@ import { goto } from '$app/navigation';
 							<td class="px-4 md:px-6 py-4 whitespace-nowrap text-sm notion-text-primary">
 								{formatDate(item.incoming_date)}
 							</td>
+							<td class="px-4 md:px-6 py-4 whitespace-nowrap text-center">
+								{#if item.transaction_type === 'outgoing'}
+									<span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-orange-100 text-orange-800">
+										📤 출고
+									</span>
+								{:else}
+									<span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+										📥 입고
+									</span>
+								{/if}
+							</td>
 							<td class="px-4 md:px-6 py-4">
 								<div class="text-sm font-medium notion-text-primary">{item.item_name}</div>
 								<!-- 모바일에서 기타사항 표시 -->
@@ -452,6 +573,18 @@ import { goto } from '$app/navigation';
 							</td>
 							<td class="px-4 md:px-6 py-4 whitespace-nowrap text-sm notion-text-primary text-right font-medium">
 								{formatWeight(item.weight_kg)}
+								{#if item.deduction_kg && item.deduction_kg > 0}
+									<div class="text-xs notion-text-tertiary">
+										(실: {formatWeight(item.weight_kg - item.deduction_kg)})
+									</div>
+								{/if}
+							</td>
+							<td class="hidden lg:table-cell px-6 py-4 whitespace-nowrap text-sm notion-text-tertiary text-right">
+								{#if item.deduction_kg && item.deduction_kg > 0}
+									-{formatWeight(item.deduction_kg)}
+								{:else}
+									-
+								{/if}
 							</td>
 							<td class="hidden md:table-cell px-6 py-4 whitespace-nowrap text-sm notion-text-secondary text-right">
 								{formatPrice(item.unit_price)}
@@ -463,8 +596,43 @@ import { goto } from '$app/navigation';
 								{item.notes || '-'}
 							</td>
 							<td class="px-4 md:px-6 py-4 whitespace-nowrap text-center text-sm">
-								<div class="flex justify-center gap-2">
-                                    <a href="/admin/incoming/{item.id}" aria-label="입고 기록 수정">
+								<div class="flex justify-center gap-1">
+									<!-- 계량확인서 인쇄 버튼 -->
+									<button
+										type="button"
+										class="p-2 text-gray-600 hover:bg-gray-50 rounded-md transition-colors"
+										onclick={() => openCertificate(item)}
+										title="계량확인서"
+										aria-label="계량확인서 인쇄"
+									>
+										<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+											<path fill-rule="evenodd" d="M5 4v3H4a2 2 0 00-2 2v3a2 2 0 002 2h1v2a2 2 0 002 2h6a2 2 0 002-2v-2h1a2 2 0 002-2V9a2 2 0 00-2-2h-1V4a2 2 0 00-2-2H7a2 2 0 00-2 2zm8 0H7v3h6V4zm0 8H7v4h6v-4z" clip-rule="evenodd" />
+										</svg>
+									</button>
+									<!-- 입/출금 등록 버튼 -->
+									<a
+										href={getCashbookUrl(item)}
+										title={item.transaction_type === 'outgoing' ? '입금 등록' : '출금 등록'}
+										aria-label={item.transaction_type === 'outgoing' ? '입금 등록' : '출금 등록'}
+									>
+										<button
+											type="button"
+											class="p-2 rounded-md transition-colors {item.transaction_type === 'outgoing' ? 'text-green-600 hover:bg-green-50' : 'text-orange-600 hover:bg-orange-50'}"
+										>
+											{#if item.transaction_type === 'outgoing'}
+												<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+													<path d="M4 4a2 2 0 00-2 2v4a2 2 0 002 2V6h10a2 2 0 00-2-2H4z" />
+													<path fill-rule="evenodd" d="M6 10a2 2 0 012-2h8a2 2 0 012 2v4a2 2 0 01-2 2H8a2 2 0 01-2-2v-4zm5 2a1 1 0 11-2 0 1 1 0 012 0z" clip-rule="evenodd" />
+												</svg>
+											{:else}
+												<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+													<path fill-rule="evenodd" d="M4 4a2 2 0 00-2 2v4a2 2 0 002 2V6h10a2 2 0 00-2-2H4zm2 6a2 2 0 012-2h8a2 2 0 012 2v4a2 2 0 01-2 2H8a2 2 0 01-2-2v-4zm6 4a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd" />
+												</svg>
+											{/if}
+										</button>
+									</a>
+									<!-- 수정 버튼 -->
+                                    <a href="/admin/incoming/{item.id}" aria-label="거래 기록 수정">
                                         <button
                                             class="p-2 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
                                             aria-label="수정"
@@ -476,6 +644,7 @@ import { goto } from '$app/navigation';
 											</svg>
 										</button>
 									</a>
+									<!-- 삭제 버튼 -->
 									<button
 										class="p-2 text-red-600 hover:bg-red-50 rounded-md transition-colors"
 										onclick={() => openDeleteConfirm(item.id)}
@@ -504,16 +673,34 @@ import { goto } from '$app/navigation';
 					<p class="notion-text-tertiary text-sm">다른 키워드로 검색해보세요.</p>
 				{:else}
 					<div class="text-6xl mb-4">📦</div>
-					<p class="notion-text-secondary mb-2 text-lg">등록된 입고 내역이 없습니다.</p>
-					<p class="notion-text-tertiary text-sm mb-6">첫 입고를 등록해보세요.</p>
-					<a href="/admin/incoming/new">
-						<button class="notion-button inline-flex items-center gap-2">
-							<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-								<path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
-							</svg>
-							<span>입고 등록하기</span>
-						</button>
-					</a>
+					<p class="notion-text-secondary mb-2 text-lg">
+						{#if typeFilter === 'incoming'}
+							등록된 입고 내역이 없습니다.
+						{:else if typeFilter === 'outgoing'}
+							등록된 출고 내역이 없습니다.
+						{:else}
+							등록된 입출고 내역이 없습니다.
+						{/if}
+					</p>
+					<p class="notion-text-tertiary text-sm mb-6">첫 거래를 등록해보세요.</p>
+					<div class="flex justify-center gap-3">
+						<a href="/admin/incoming/new?type=incoming">
+							<button class="inline-flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors">
+								<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+									<path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
+								</svg>
+								<span>📥 입고 등록</span>
+							</button>
+						</a>
+						<a href="/admin/incoming/new?type=outgoing">
+							<button class="inline-flex items-center gap-2 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-md transition-colors">
+								<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+									<path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
+								</svg>
+								<span>📤 출고 등록</span>
+							</button>
+						</a>
+					</div>
 				{/if}
 			</div>
 		{/if}
@@ -549,10 +736,10 @@ import { goto } from '$app/navigation';
 					</div>
 					<div class="flex-1">
 						<h3 id="delete-dialog-title" class="text-lg font-semibold notion-text-primary mb-2">
-							입고 기록 삭제
+							거래 기록 삭제
 						</h3>
 						<p class="notion-text-secondary mb-6">
-							정말로 이 입고 기록을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+							정말로 이 거래 기록을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
 						</p>
 						<div class="flex justify-end gap-3">
 							<button
@@ -611,6 +798,15 @@ import { goto } from '$app/navigation';
 				{/if}
 			</div>
 		</div>
+	{/if}
+
+	<!-- 계량확인서 모달 -->
+	{#if certificateItem}
+		<WeightCertificate
+			item={certificateItem}
+			onClose={closeCertificate}
+			sequenceNumber={filteredItems.indexOf(certificateItem) + 1}
+		/>
 	{/if}
 </div>
 

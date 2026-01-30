@@ -37,7 +37,7 @@ async function getDistinctCategories(supabase) {
 }
 
 /** @type {import('./$types').PageServerLoad} */
-export async function load({ locals }) {
+export async function load({ locals, url }) {
 	const { supabase, user, profile } = locals;
 
 	// 관리자 권한 확인
@@ -48,12 +48,22 @@ export async function load({ locals }) {
 	// 카테고리 목록 가져오기
 	const categories = await getDistinctCategories(supabase);
 
+	// URL 파라미터에서 초기값 추출 (입/출고 연동용)
+	const prefill = {
+		type: url.searchParams.get('type') || '',
+		category: url.searchParams.get('category') || '',
+		amount: url.searchParams.get('amount') || '',
+		notes: url.searchParams.get('notes') || '',
+		from_incoming: url.searchParams.get('from_incoming') || ''
+	};
+
 	return {
 		meta: {
 			title: '신규 거래 등록 - Metal Price Admin',
 			description: '새로운 입출금 거래를 등록합니다.'
 		},
-		categories
+		categories,
+		prefill
 	};
 }
 

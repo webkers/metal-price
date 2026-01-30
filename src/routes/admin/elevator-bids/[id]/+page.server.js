@@ -110,11 +110,11 @@ export const actions = {
 			const announcementTitle = formData.get('announcement_title')?.toString().trim();
 			const regionSido = formData.get('region_sido')?.toString().trim();
 			const regionSigungu = formData.get('region_sigungu')?.toString().trim();
-			const regionEupmyeondong = formData.get('region_eupmyeondong')?.toString().trim() || null;
+			const regionEupmyeondong = formData.get('region_eupmyeondong')?.toString().trim() || undefined;
 			const saleType = formData.get('sale_type')?.toString();
 			const status = formData.get('status')?.toString() || 'ongoing';
 			const notesRaw = formData.get('notes')?.toString().trim();
-			const notes = notesRaw && notesRaw.length > 0 ? notesRaw : null;
+			const notes = notesRaw && notesRaw.length > 0 ? notesRaw : undefined;
 
 			// JSONB 필드 파싱
 			let itemsInfo = [];

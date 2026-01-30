@@ -14,6 +14,7 @@ export async function load({ locals, request }) {
         const url = new URL(request.url);
         const startQ = url.searchParams.get('start');
         const endQ = url.searchParams.get('end');
+        const typeFilter = url.searchParams.get('type') || 'all'; // 거래 유형 필터
 
         const fmt = (d) => {
             const y = d.getFullYear();
@@ -33,8 +34,9 @@ export async function load({ locals, request }) {
         const start = isValidDate(startQ) ? startQ : fmt(addMonths(today, -1));
 
         const [from, to] = start > end ? [end, start] : [start, end];
-		// 입고 데이터 로드 (날짜순 최신순)
-        const { data: incomingItems, error: itemsError } = await supabase
+
+		// 입고/출고 데이터 로드 (날짜순 최신순)
+        let query = supabase
 			.from('incoming_items')
 			.select(`
 				id,
@@ -42,43 +44,74 @@ export async function load({ locals, request }) {
 				item_name,
 				vendor_name,
 				weight_kg,
+				deduction_kg,
 				unit_price,
 				total_price,
 				notes,
+				transaction_type,
 				created_at,
 				updated_at
 			`)
             .gte('incoming_date', from)
-            .lte('incoming_date', to)
+            .lte('incoming_date', to);
+
+		// 거래 유형 필터 적용
+		if (typeFilter === 'incoming') {
+			query = query.eq('transaction_type', 'incoming');
+		} else if (typeFilter === 'outgoing') {
+			query = query.eq('transaction_type', 'outgoing');
+		}
+
+		const { data: incomingItems, error: itemsError } = await query
 			.order('incoming_date', { ascending: false })
 			.order('created_at', { ascending: false });
 
 		if (itemsError) {
-			console.error('Incoming items load error:', itemsError);
-			throw error(500, '입고 데이터를 불러오는데 실패했습니다');
+			console.error('Transaction items load error:', itemsError);
+			throw error(500, '거래 데이터를 불러오는데 실패했습니다');
 		}
 
-		// 통계 계산
+		// 입고/출고 분리 통계 계산
+		const allItems = incomingItems || [];
+		const incomingOnly = allItems.filter(item => item.transaction_type === 'incoming' || !item.transaction_type);
+		const outgoingOnly = allItems.filter(item => item.transaction_type === 'outgoing');
+
+		const calculateStats = (items) => {
+			const totalWeight = items.reduce((sum, item) => sum + (Number(item.weight_kg) || 0), 0);
+			const totalDeduction = items.reduce((sum, item) => sum + (Number(item.deduction_kg) || 0), 0);
+			const netWeight = totalWeight - totalDeduction;
+			return {
+				count: items.length,
+				weight: totalWeight,
+				deduction: totalDeduction,
+				netWeight: netWeight,
+				value: items.reduce((sum, item) => sum + (Number(item.total_price) || 0), 0),
+				avg_price: items.length > 0
+					? Math.round(items.reduce((sum, item) => sum + (Number(item.unit_price) || 0), 0) / items.length)
+					: 0
+			};
+		};
+
+		const incomingStats = calculateStats(incomingOnly);
+		const outgoingStats = calculateStats(outgoingOnly);
 		const stats = {
-			total_items: incomingItems?.length || 0,
-			total_weight: incomingItems?.length > 0
-				? incomingItems.reduce((sum, item) => sum + (Number(item.weight_kg) || 0), 0)
-				: 0,
-			total_value: incomingItems?.length > 0
-				? incomingItems.reduce((sum, item) => sum + (Number(item.total_price) || 0), 0)
-				: 0,
-			avg_unit_price: incomingItems?.length > 0
-				? Math.round(incomingItems.reduce((sum, item) => sum + (Number(item.unit_price) || 0), 0) / incomingItems.length)
-				: 0
+			incoming: incomingStats,
+			outgoing: outgoingStats,
+			total: calculateStats(allItems),
+			net: {
+				weight: incomingStats.netWeight - outgoingStats.netWeight,
+				profit: outgoingStats.value - incomingStats.value
+			}
 		};
 
         return {
-			incomingItems: incomingItems || [],
+			incomingItems: allItems,
 			stats,
+			typeFilter,
             range: { start: from, end: to },
 			meta: {
-				title: '입고 관리 - Metal Price Admin',
-				description: '고철 입고 내역을 관리하고 조회합니다.'
+				title: '입출고 관리 - Metal Price Admin',
+				description: '고철 입출고 내역을 관리하고 조회합니다.'
 			}
 		};
 	} catch (err) {
@@ -125,7 +158,7 @@ export const actions = {
 				.single();
 
 			if (!existing) {
-				return fail(404, { error: '존재하지 않는 입고 기록입니다' });
+				return fail(404, { error: '존재하지 않는 거래 기록입니다' });
 			}
 
 			// 삭제 (하드 삭제)
@@ -136,12 +169,12 @@ export const actions = {
 
 			if (deleteError) {
 				console.error('Delete error:', deleteError);
-				return fail(500, { error: '입고 기록을 삭제하는데 실패했습니다' });
+				return fail(500, { error: '거래 기록을 삭제하는데 실패했습니다' });
 			}
 
 			return {
 				success: true,
-				message: `${existing.item_name} 입고 기록이 성공적으로 삭제되었습니다`
+				message: `${existing.item_name} 거래 기록이 성공적으로 삭제되었습니다`
 			};
 
 		} catch (err) {

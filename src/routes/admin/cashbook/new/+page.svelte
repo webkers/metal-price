@@ -3,14 +3,15 @@
 
 	// 서버에서 전달받은 데이터
 	let { data } = $props();
+	const { prefill } = data;
 
-	// 폼 상태 관리
+	// 폼 상태 관리 (prefill 값이 있으면 적용)
 	let transactionDate = $state(new Date().toISOString().split('T')[0]); // 오늘 날짜
-	let amount = $state('');
-	let type = $state('income'); // 기본값: 입금
+	let amount = $state(prefill?.amount || '');
+	let type = $state(prefill?.type || 'income'); // 기본값: 입금
 	let method = $state('safe'); // 기본값: 금고
-	let category = $state('');
-	let notes = $state('');
+	let category = $state(prefill?.category || '');
+	let notes = $state(prefill?.notes || '');
 
 	// UI 상태
 	let isSubmitting = $state(false);

@@ -182,3 +182,61 @@ body {
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--bc) / 0.5);
 }
+
+/* ========== 계량확인서 인쇄 전역 스타일 ========== */
+@media print {
+  /* 기본 인쇄 설정 */
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* 계량확인서 인쇄 모드일 때 */
+  body.printing-certificate {
+    background: white !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* 계량확인서 인쇄 모드: 모든 요소 숨김 */
+  body.printing-certificate > *:not(script):not(style) {
+    display: none !important;
+  }
+
+  /* 계량확인서 인쇄 모드: .print-only만 표시 */
+  body.printing-certificate .print-only {
+    display: block !important;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    background: white !important;
+    z-index: 999999 !important;
+  }
+
+  /* SvelteKit 앱 컨테이너 내부의 .print-only도 표시 */
+  body.printing-certificate [data-sveltekit-hydrate] .print-only,
+  body.printing-certificate #svelte .print-only,
+  body.printing-certificate [data-sveltekit] .print-only {
+    display: block !important;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    background: white !important;
+    z-index: 999999 !important;
+  }
+
+  /* 일반 인쇄 시 숨길 요소 */
+  .no-print {
+    display: none !important;
+  }
+
+  /* 페이지 나눔 방지 */
+  .print-container {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

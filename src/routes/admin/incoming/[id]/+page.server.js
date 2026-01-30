@@ -13,11 +13,17 @@ const IncomingItemUpdateSchema = z.object({
     weight_kg: z.number()
         .positive('중량은 0보다 커야 합니다')
         .max(100000, '중량은 100,000kg 이하여야 합니다'),
+    deduction_kg: z.number()
+        .nonnegative('감량은 0 이상이어야 합니다')
+        .max(100000, '감량은 100,000kg 이하여야 합니다')
+        .default(0),
     unit_price: z.number()
         .nonnegative('단가는 0 이상이어야 합니다')
         .max(10000000, '단가는 10,000,000원 이하여야 합니다'),
     notes: z.string().optional(),
-    vendor_name: z.string().trim().max(200).optional()
+    vendor_name: z.string().trim().max(200).optional(),
+    vehicle_weight_in: z.number().positive().max(100000).optional().nullable(),
+    vehicle_weight_out: z.number().positive().max(100000).optional().nullable()
 });
 
 /** @type {import('./$types').PageServerLoad} */
@@ -36,7 +42,7 @@ export async function load({ locals, params }) {
 	}
 
 	try {
-		// 특정 입고 데이터 로드
+		// 특정 거래 데이터 로드
 		const { data: item, error: itemError } = await supabase
 			.from('incoming_items')
             .select(`
@@ -45,10 +51,14 @@ export async function load({ locals, params }) {
 				item_name,
 				item_id,
 				weight_kg,
+				deduction_kg,
 				unit_price,
 				total_price,
                 notes,
                 vendor_name,
+				vehicle_weight_in,
+				vehicle_weight_out,
+				transaction_type,
 				created_at,
 				updated_at
 			`)
@@ -56,8 +66,8 @@ export async function load({ locals, params }) {
 			.single();
 
 		if (itemError || !item) {
-			console.error('Incoming item load error:', itemError);
-			throw error(404, '입고 기록을 찾을 수 없습니다');
+			console.error('Transaction item load error:', itemError);
+			throw error(404, '거래 기록을 찾을 수 없습니다');
 		}
 
 		// 활성 상품 및 가격 목록 (상품 변경 다이얼로그 용)
@@ -86,14 +96,16 @@ export async function load({ locals, params }) {
             .map((r) => r.vendor_name)
             .filter((v, i, arr) => !!v && arr.indexOf(v) === i);
 
+		const typeLabel = item.transaction_type === 'outgoing' ? '출고' : '입고';
+
         return {
             item,
             items: items || [],
             prices: prices || [],
             vendorNames,
             meta: {
-                title: `입고 수정: ${item.item_name} - Metal Price Admin`,
-                description: `${item.item_name} 입고 기록을 수정합니다.`
+                title: `${typeLabel} 수정: ${item.item_name} - Metal Price Admin`,
+                description: `${item.item_name} ${typeLabel} 기록을 수정합니다.`
             }
         };
 	} catch (err) {
@@ -138,9 +150,19 @@ export const actions = {
             const vendorNameRaw = formData.get('vendor_name')?.toString().trim();
             const vendorName = vendorNameRaw && vendorNameRaw.length > 0 ? vendorNameRaw : undefined;
 
+			// 차량 무게 파싱
+			const vehicleWeightInStr = formData.get('vehicle_weight_in')?.toString();
+			const vehicleWeightOutStr = formData.get('vehicle_weight_out')?.toString();
+			const vehicleWeightIn = vehicleWeightInStr ? parseFloat(vehicleWeightInStr) : null;
+			const vehicleWeightOut = vehicleWeightOutStr ? parseFloat(vehicleWeightOutStr) : null;
+
+			// 감량 파싱
+			const deductionKgStr = formData.get('deduction_kg')?.toString();
+
 			// 숫자 변환
 			const weightKg = parseFloat(weightKgStr || '0');
 			const unitPrice = parseFloat(unitPriceStr || '0');
+			const deductionKg = parseFloat(deductionKgStr || '0');
 
 			// 기본 검증
 			if (!incomingDate || !itemName) {
@@ -155,15 +177,27 @@ export const actions = {
 				return fail(400, { error: '단가를 올바르게 입력해주세요' });
 			}
 
+			if (isNaN(deductionKg) || deductionKg < 0) {
+				return fail(400, { error: '감량을 올바르게 입력해주세요' });
+			}
+
+			// 감량이 총 중량보다 크거나 같으면 에러
+			if (deductionKg >= weightKg) {
+				return fail(400, { error: '감량은 총 중량보다 작아야 합니다.' });
+			}
+
 			// 스키마 검증
       const validation = IncomingItemUpdateSchema.safeParse({
 				incoming_date: incomingDate,
 				item_name: itemName,
         item_id: itemIdStr ?? undefined,
 				weight_kg: weightKg,
+				deduction_kg: deductionKg,
 				unit_price: unitPrice,
                 notes,
-                vendor_name: vendorName
+                vendor_name: vendorName,
+				vehicle_weight_in: vehicleWeightIn,
+				vehicle_weight_out: vehicleWeightOut
 			});
 
 			if (!validation.success) {
@@ -181,7 +215,7 @@ export const actions = {
 				.single();
 
 			if (!existing) {
-				return fail(404, { error: '존재하지 않는 입고 기록입니다' });
+				return fail(404, { error: '존재하지 않는 거래 기록입니다' });
 			}
 
 			// 데이터 업데이트
@@ -207,9 +241,12 @@ export const actions = {
 					item_name: itemName,
           item_id: itemIdStr,
 					weight_kg: weightKg,
+					deduction_kg: deductionKg,
 					unit_price: unitPrice,
                     notes,
-                    vendor_name: vendorName
+                    vendor_name: vendorName,
+					vehicle_weight_in: vehicleWeightIn,
+					vehicle_weight_out: vehicleWeightOut
 				})
 				.eq('id', id)
 				.select()
@@ -217,7 +254,7 @@ export const actions = {
 
 			if (updateError) {
 				console.error('Update error:', updateError);
-				return fail(500, { error: '입고 기록을 수정하는데 실패했습니다' });
+				return fail(500, { error: '거래 기록을 수정하는데 실패했습니다' });
 			}
 
 			// 수정 완료 후 목록 페이지로 리디렉션
@@ -260,7 +297,7 @@ export const actions = {
 				.single();
 
 			if (!existing) {
-				return fail(404, { error: '존재하지 않는 입고 기록입니다' });
+				return fail(404, { error: '존재하지 않는 거래 기록입니다' });
 			}
 
 			// 하드 삭제
@@ -271,7 +308,7 @@ export const actions = {
 
 			if (deleteError) {
 				console.error('Delete error:', deleteError);
-				return fail(500, { error: '입고 기록을 삭제하는데 실패했습니다' });
+				return fail(500, { error: '거래 기록을 삭제하는데 실패했습니다' });
 			}
 
 			// 삭제 완료 후 목록 페이지로 리디렉션

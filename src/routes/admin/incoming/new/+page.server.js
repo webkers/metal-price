@@ -3,8 +3,11 @@ import { z } from 'zod';
 
 // 입력 검증 스키마
 const IncomingItemSchema = z.object({
+    transaction_type: z.enum(['incoming', 'outgoing'], {
+        errorMap: () => ({ message: '거래 유형을 선택해주세요' })
+    }),
     incoming_date: z.string()
-        .min(1, '입고일을 선택해주세요')
+        .min(1, '날짜를 선택해주세요')
         .regex(/^\d{4}-\d{2}-\d{2}$/, '올바른 날짜 형식이 아닙니다'),
     item_name: z.string()
         .min(1, '상품명을 입력해주세요')
@@ -13,21 +16,30 @@ const IncomingItemSchema = z.object({
     weight_kg: z.number()
         .positive('중량은 0보다 커야 합니다')
         .max(100000, '중량은 100,000kg 이하여야 합니다'),
+    deduction_kg: z.number()
+        .nonnegative('감량은 0 이상이어야 합니다')
+        .max(100000, '감량은 100,000kg 이하여야 합니다')
+        .default(0),
     unit_price: z.number()
         .nonnegative('단가는 0 이상이어야 합니다')
         .max(10000000, '단가는 10,000,000원 이하여야 합니다'),
     notes: z.string().optional(),
-    vendor_name: z.string().trim().max(200).optional()
+    vendor_name: z.string().trim().max(200).optional(),
+    vehicle_weight_in: z.number().positive().max(100000).optional().nullable(),
+    vehicle_weight_out: z.number().positive().max(100000).optional().nullable()
 });
 
 /** @type {import('./$types').PageServerLoad} */
-export async function load({ locals }) {
+export async function load({ locals, url }) {
 	const { supabase, user, profile } = locals;
 
 	// 관리자 권한 확인
 	if (!user || profile?.role !== 'admin') {
 		throw redirect(303, '/login?error=unauthorized');
 	}
+
+	// URL 파라미터에서 거래 유형 가져오기 (기본값: incoming)
+	const transactionType = url.searchParams.get('type') === 'outgoing' ? 'outgoing' : 'incoming';
 
 	// 활성 상품 목록 가져오기
 	const { data: items, error: itemsError } = await supabase
@@ -64,11 +76,14 @@ export async function load({ locals }) {
 		.map((r) => r.vendor_name)
 		.filter((v, i, arr) => !!v && arr.indexOf(v) === i);
 
+	const isOutgoing = transactionType === 'outgoing';
+
 	return {
 		meta: {
-			title: '신규 입고 등록 - Metal Price Admin',
-			description: '새로운 고철 입고 내역을 등록합니다.'
+			title: isOutgoing ? '신규 출고 등록 - Metal Price Admin' : '신규 입고 등록 - Metal Price Admin',
+			description: isOutgoing ? '새로운 고철 출고 내역을 등록합니다.' : '새로운 고철 입고 내역을 등록합니다.'
 		},
+		transactionType,
 		items: items || [],
 		prices: prices || [],
 		vendorNames
@@ -99,6 +114,7 @@ export const actions = {
 			const formData = await request.formData();
 			console.log('🔵 [CREATE ACTION] FormData 수신');
 
+			const transactionType = formData.get('transaction_type')?.toString().trim() || 'incoming';
 			const incomingDate = formData.get('incoming_date')?.toString().trim();
 			const itemName = formData.get('item_name')?.toString().trim();
 			const itemIdStr = formData.get('item_id')?.toString().trim() || null;
@@ -109,11 +125,21 @@ export const actions = {
 			const vendorNameRaw = formData.get('vendor_name')?.toString().trim();
 			const vendorName = vendorNameRaw && vendorNameRaw.length > 0 ? vendorNameRaw : undefined;
 
-      console.log('🔵 [CREATE ACTION] 파싱된 데이터:', { incomingDate, itemName, itemIdStr, weightKgStr, unitPriceStr, notes });
+			// 차량 무게 파싱
+			const vehicleWeightInStr = formData.get('vehicle_weight_in')?.toString();
+			const vehicleWeightOutStr = formData.get('vehicle_weight_out')?.toString();
+			const vehicleWeightIn = vehicleWeightInStr ? parseFloat(vehicleWeightInStr) : null;
+			const vehicleWeightOut = vehicleWeightOutStr ? parseFloat(vehicleWeightOutStr) : null;
+
+			// 감량 파싱
+			const deductionKgStr = formData.get('deduction_kg')?.toString();
+
+      console.log('🔵 [CREATE ACTION] 파싱된 데이터:', { transactionType, incomingDate, itemName, itemIdStr, weightKgStr, unitPriceStr, deductionKgStr, notes, vehicleWeightIn, vehicleWeightOut });
 
 			// 숫자 변환
 			const weightKg = parseFloat(weightKgStr || '0');
 			const unitPrice = parseFloat(unitPriceStr || '0');
+			const deductionKg = parseFloat(deductionKgStr || '0');
 
 			console.log('🔵 [CREATE ACTION] 변환된 숫자:', { weightKg, unitPrice });
 
@@ -130,16 +156,29 @@ export const actions = {
 				return fail(400, { error: '단가를 올바르게 입력해주세요.' });
 			}
 
+			if (isNaN(deductionKg) || deductionKg < 0) {
+				return fail(400, { error: '감량을 올바르게 입력해주세요.' });
+			}
+
+			// 감량이 총 중량보다 크거나 같으면 에러
+			if (deductionKg >= weightKg) {
+				return fail(400, { error: '감량은 총 중량보다 작아야 합니다.' });
+			}
+
       // 스키마 검증
 			console.log('📋 [CREATE ACTION] Zod 스키마 검증 시작');
 			const validation = IncomingItemSchema.safeParse({
+				transaction_type: transactionType,
 				incoming_date: incomingDate,
 				item_name: itemName,
 				item_id: itemIdStr ?? undefined,
 				weight_kg: weightKg,
+				deduction_kg: deductionKg,
 				unit_price: unitPrice,
 				notes,
-				vendor_name: vendorName
+				vendor_name: vendorName,
+				vehicle_weight_in: vehicleWeightIn,
+				vehicle_weight_out: vehicleWeightOut
 			});
 
 			if (!validation.success) {
@@ -173,12 +212,15 @@ export const actions = {
         }
       }
 
-			// 입고 기록 생성
-			console.log('🔵 [CREATE ACTION] INSERT 시도:', {
+			// 거래 기록 생성
+			const typeLabel = transactionType === 'outgoing' ? '출고' : '입고';
+			console.log(`🔵 [CREATE ACTION] ${typeLabel} INSERT 시도:`, {
+				transaction_type: transactionType,
 				incoming_date: incomingDate,
 				item_name: itemName,
         item_id: itemIdStr,
 				weight_kg: weightKg,
+				deduction_kg: deductionKg,
 				unit_price: unitPrice,
 				vendor_name: vendorName
 			});
@@ -186,13 +228,17 @@ export const actions = {
 			const { data: newItem, error: insertError } = await supabase
 				.from('incoming_items')
 				.insert({
+					transaction_type: transactionType,
 					incoming_date: incomingDate,
 					item_name: itemName,
 					item_id: itemIdStr,
 					weight_kg: weightKg,
+					deduction_kg: deductionKg,
 					unit_price: unitPrice,
 					notes,
 					vendor_name: vendorName,
+					vehicle_weight_in: vehicleWeightIn,
+					vehicle_weight_out: vehicleWeightOut,
 					created_by: user.id,
 					updated_by: user.id
 				})
