@@ -12,12 +12,16 @@
 	 * @typedef {Object} Props
 	 * @property {BidResult[]} results - 낙찰정보 배열
 	 * @property {boolean} [disabled] - 비활성화 여부
+	 * @property {boolean} [canGenerateContract] - 계약서 생성 가능 여부
+	 * @property {(result: BidResult) => void} [onGenerateContract] - 계약서 생성 콜백
 	 */
 
 	/** @type {Props} */
 	let {
 		results = $bindable([]),
-		disabled = false
+		disabled = false,
+		canGenerateContract = false,
+		onGenerateContract = () => {}
 	} = $props();
 
 	// 항목 추가 (순위 자동 부여)
@@ -124,21 +128,38 @@
 						</div>
 					</div>
 
-					<!-- 삭제 버튼 -->
-					{#if !disabled}
-						<button
-							type="button"
-							class="btn btn-sm btn-ghost btn-circle text-error"
-							onclick={() => removeResult(index)}
-							title="항목 삭제"
-						>
-							<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-							</svg>
-						</button>
-					{:else}
-						<div class="w-10"></div>
-					{/if}
+					<!-- 액션 버튼들 -->
+					<div class="flex items-center gap-1">
+						<!-- 계약서 출력 버튼 -->
+						{#if canGenerateContract && result.company_name}
+							<button
+								type="button"
+								class="btn btn-sm btn-ghost btn-circle text-primary"
+								onclick={() => onGenerateContract(result)}
+								title="계약서 출력"
+							>
+								<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+								</svg>
+							</button>
+						{/if}
+
+						<!-- 삭제 버튼 -->
+						{#if !disabled}
+							<button
+								type="button"
+								class="btn btn-sm btn-ghost btn-circle text-error"
+								onclick={() => removeResult(index)}
+								title="항목 삭제"
+							>
+								<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+								</svg>
+							</button>
+						{:else if !canGenerateContract}
+							<div class="w-10"></div>
+						{/if}
+					</div>
 				</div>
 			{/each}
 		</div>

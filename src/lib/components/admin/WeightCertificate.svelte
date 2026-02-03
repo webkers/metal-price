@@ -9,8 +9,8 @@
 	// Props
 	let { item, onClose, sequenceNumber = 1 } = $props();
 
-	// 수동 입력 필드 (선택)
-	let vehicleNumber = $state('');
+	// 수동 입력 필드 (선택) - item에 저장된 값이 있으면 기본값으로 사용
+	let vehicleNumber = $state(item?.vehicle_number || '');
 	let workerName = $state('');
 
 	// 회사 정보 (Phase 1: 하드코딩)

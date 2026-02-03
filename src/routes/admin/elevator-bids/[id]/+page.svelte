@@ -4,6 +4,8 @@
 	import ItemsInfoEditor from '$lib/components/elevator/ItemsInfoEditor.svelte';
 	import BidResultsEditor from '$lib/components/elevator/BidResultsEditor.svelte';
 	import AiAnalysisModal from '$lib/components/elevator/AiAnalysisModal.svelte';
+	import AnnouncementContentModal from '$lib/components/elevator/AnnouncementContentModal.svelte';
+	import ContractGeneratorModal from '$lib/components/elevator/ContractGeneratorModal.svelte';
 
 	let { data } = $props();
 
@@ -27,6 +29,13 @@
 		}))
 	);
 
+	// 공고문 관련 상태
+	let announcementContent = $state(data.bid.announcement_content || '');
+	let announcementFile = $state(null);
+	let announcementFileName = $state('');
+	let showAnnouncementModal = $state(false);
+	let clearAnnouncement = $state(false);
+
 	// UI 상태
 	let isSubmitting = $state(false);
 	let isDeleting = $state(false);
@@ -41,6 +50,10 @@
 	let aiError = $state('');
 	let aiData = $state(null);
 
+	// 계약서 생성 모달 상태
+	let showContractModal = $state(false);
+	let selectedWinningCompany = $state(null);
+
 	// 총대수 자동 계산
 	let totalQuantity = $derived(
 		itemsInfo.reduce((sum, item) => sum + (parseInt(item.quantity) || 0), 0)
@@ -49,8 +62,17 @@
 	// 낙찰정보 입력 가능 여부
 	let canEditBidResults = $derived(status === 'completed');
 
-	// AI 분석 가능 여부 (진행중일 때만)
-	let canAnalyze = $derived(status === 'ongoing');
+	// AI 분석 가능 여부 (진행중 또는 완료 상태일 때)
+	let canAnalyze = $derived(status === 'ongoing' || status === 'completed');
+
+	// 계약서 생성 가능 여부 (완료 상태이고 낙찰정보가 있을 때)
+	let canGenerateContract = $derived(status === 'completed' && bidResults.length > 0);
+
+	// 계약서 생성 핸들러
+	function handleGenerateContract(result) {
+		selectedWinningCompany = result;
+		showContractModal = true;
+	}
 
 	// AI 분석 실행
 	async function runAiAnalysis(forceRefresh = false) {
@@ -165,6 +187,12 @@
 			}
 			if (notes.trim()) {
 				formData.append('notes', notes);
+			}
+			if (announcementFile) {
+				formData.append('announcement_file', announcementFile);
+			}
+			if (clearAnnouncement) {
+				formData.append('clear_announcement', 'true');
 			}
 
 			const response = await fetch('?/update', {
@@ -385,10 +413,99 @@
 				</div>
 			</div>
 
-			<BidResultsEditor bind:results={bidResults} disabled={!canEditBidResults} />
+			<BidResultsEditor
+				bind:results={bidResults}
+				disabled={!canEditBidResults}
+				canGenerateContract={canGenerateContract}
+				onGenerateContract={handleGenerateContract}
+			/>
 			{#if errors.bidResults}
 				<div class="text-error text-sm mt-2">{errors.bidResults}</div>
 			{/if}
+		</div>
+
+		<!-- 공고문 -->
+		<div class="bg-base-100 rounded-lg shadow p-6 mb-6">
+			<h2 class="text-lg font-semibold mb-4">공고문</h2>
+
+			{#if announcementContent && !clearAnnouncement}
+				<!-- 기존 공고문 내용이 있는 경우 -->
+				<div class="mb-4">
+					<div class="bg-base-200 rounded-lg p-4">
+						<div class="flex items-center justify-between mb-2">
+							<span class="text-sm text-gray-500">저장된 공고문 내용</span>
+							<div class="flex gap-2">
+								<button
+									type="button"
+									class="btn btn-sm btn-outline btn-primary"
+									onclick={() => (showAnnouncementModal = true)}
+								>
+									전체 보기
+								</button>
+								<button
+									type="button"
+									class="btn btn-sm btn-outline btn-error"
+									onclick={() => (clearAnnouncement = true)}
+								>
+									삭제
+								</button>
+							</div>
+						</div>
+						<pre class="whitespace-pre-wrap break-words text-sm leading-relaxed max-h-32 overflow-hidden text-gray-700">{announcementContent.slice(0, 500)}{announcementContent.length > 500 ? '...' : ''}</pre>
+						{#if announcementContent.length > 500}
+							<p class="text-xs text-gray-400 mt-2">
+								총 {announcementContent.length.toLocaleString()}자 (미리보기 500자)
+							</p>
+						{/if}
+					</div>
+				</div>
+
+				<div class="divider text-sm text-gray-400">새 파일로 대체</div>
+			{/if}
+
+			{#if clearAnnouncement}
+				<!-- 삭제 예정 상태 -->
+				<div class="alert alert-warning mb-4">
+					<svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-5 w-5" fill="none" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+					</svg>
+					<span>공고문 내용이 저장 시 삭제됩니다.</span>
+					<button
+						type="button"
+						class="btn btn-sm btn-ghost"
+						onclick={() => (clearAnnouncement = false)}
+					>
+						취소
+					</button>
+				</div>
+			{/if}
+
+			<p class="text-sm text-gray-500 mb-3">
+				PDF, HWP, DOCX 파일을 업로드하면 텍스트 내용이 자동 추출됩니다.
+			</p>
+			<div class="form-control">
+				<input
+					type="file"
+					class="file-input file-input-bordered w-full"
+					accept=".pdf,.hwp,.docx"
+					onchange={(e) => {
+						const file = e.target.files?.[0];
+						if (file) {
+							announcementFile = file;
+							announcementFileName = file.name;
+							clearAnnouncement = false; // 새 파일 선택하면 삭제 취소
+						} else {
+							announcementFile = null;
+							announcementFileName = '';
+						}
+					}}
+				/>
+				{#if announcementFileName}
+					<label class="label">
+						<span class="label-text-alt text-info">선택된 파일: {announcementFileName}</span>
+					</label>
+				{/if}
+			</div>
 		</div>
 
 		<!-- 메모 -->
@@ -453,4 +570,22 @@
 	error={aiError}
 	data={aiData}
 	onReanalyze={handleReanalyze}
+/>
+
+<!-- 공고문 내용 모달 -->
+<AnnouncementContentModal
+	bind:show={showAnnouncementModal}
+	content={announcementContent}
+	title="공고문 내용 - {data.bid.announcement_title}"
+/>
+
+<!-- 계약서 생성 모달 -->
+<ContractGeneratorModal
+	bind:show={showContractModal}
+	bidId={data.bid.id}
+	winningCompany={selectedWinningCompany}
+	onClose={() => {
+		showContractModal = false;
+		selectedWinningCompany = null;
+	}}
 />

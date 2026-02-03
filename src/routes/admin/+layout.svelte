@@ -13,6 +13,7 @@
 		{ href: '/admin/categories', label: '카테고리 관리', icon: '🗂️', description: '상품 분류 관리' },
 		{ href: '/admin/incoming', label: '입고 관리', icon: '📥', description: '입고 내역 관리' },
 		{ href: '/admin/elevator-bids', label: '엘리베이터 입찰', icon: '🛗', description: '입찰 정보 관리' },
+		{ href: '/admin/contracts', label: '계약서 관리', icon: '📄', description: '계약서 샘플 관리' },
 		{ href: '/admin/cashbook', label: '입출금 관리', icon: '💵', description: '입출금 내역 관리' },
 		{ href: '/admin/calendar', label: '일정 관리', icon: '📅', description: '캘린더 일정 관리' },
 		{ href: '/admin/settings', label: '설정', icon: '⚙️', description: '시스템 설정' }

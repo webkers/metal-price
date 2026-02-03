@@ -22,11 +22,16 @@
 	},
 	"dependencies": {
 		"@google/genai": "^1.34.0",
+		"@ohah/hwpjs": "^0.1.0-rc.3",
 		"@supabase/ssr": "^0.7.0",
 		"@supabase/supabase-js": "^2.57.4",
 		"@sveltejs/adapter-vercel": "^5.10.2",
 		"@tailwindcss/vite": "^4.1.13",
 		"daisyui": "^5.1.12",
+		"html2pdf.js": "^0.14.0",
+		"mammoth": "^1.11.0",
+		"marked": "^17.0.1",
+		"pdf-parse": "^2.4.5",
 		"playwright": "^1.55.0",
 		"tailwindcss": "^4.1.13",
 		"zod": "^4.1.8"

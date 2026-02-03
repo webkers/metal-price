@@ -1,6 +1,7 @@
 <script>
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
+	import AnnouncementContentModal from '$lib/components/elevator/AnnouncementContentModal.svelte';
 
 	let { data } = $props();
 
@@ -20,6 +21,20 @@
 	// 토스트 메시지
 	let toastMessage = $state('');
 	let toastType = $state('success');
+
+	// 공고문 내용 모달
+	let showAnnouncementModal = $state(false);
+	let announcementModalContent = $state('');
+	let announcementModalTitle = $state('');
+
+	// 공고문 내용 보기
+	function showAnnouncement(bid) {
+		if (bid.announcement_content) {
+			announcementModalContent = bid.announcement_content;
+			announcementModalTitle = `공고문 - ${bid.announcement_title}`;
+			showAnnouncementModal = true;
+		}
+	}
 
 	// 필터 적용
 	function applyFilters() {
@@ -283,6 +298,7 @@
 					<th>구분</th>
 					<th>총대수</th>
 					<th>상태</th>
+					<th>공고문</th>
 					<th>1순위 금액</th>
 					<th>대당 금액</th>
 					<th>관리</th>
@@ -314,6 +330,21 @@
 								{getStatusLabel(bid.status)}
 							</span>
 						</td>
+						<td class="text-center">
+							{#if bid.announcement_content}
+								<button
+									class="btn btn-xs btn-ghost text-primary"
+									onclick={() => showAnnouncement(bid)}
+									title="공고문 내용 보기"
+								>
+									<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+									</svg>
+								</button>
+							{:else}
+								<span class="text-gray-400">-</span>
+							{/if}
+						</td>
 						<td class="text-right">
 							{#if getFirstBidAmount(bid.bid_results)}
 								{formatCurrency(getFirstBidAmount(bid.bid_results))}
@@ -344,7 +375,7 @@
 					</tr>
 				{:else}
 					<tr>
-						<td colspan="9" class="text-center py-8 text-gray-400">
+						<td colspan="10" class="text-center py-8 text-gray-400">
 							등록된 입찰 기록이 없습니다.
 						</td>
 					</tr>
@@ -384,3 +415,10 @@
 		</div>
 	</div>
 {/if}
+
+<!-- 공고문 내용 모달 -->
+<AnnouncementContentModal
+	bind:show={showAnnouncementModal}
+	content={announcementModalContent}
+	title={announcementModalTitle}
+/>

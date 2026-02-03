@@ -21,6 +21,7 @@
 	let unitPrice = $state("");
 	let notes = $state("");
 	let vendorName = $state(""); // 거래처명(선택)
+	let vehicleNumber = $state(""); // 차량번호(선택)
 
 	// 차량 무게 상태
 	let weight1 = $state(""); // 입고 차량 무게
@@ -145,39 +146,66 @@
 		isManualWeight = false;
 	}
 
-	// 폼 검증
+	// 필수 정보 완성도 확인 (상태 미리보기용)
+	let isComplete = $derived(() => {
+		const itemNameStr = String(itemName || "").trim();
+		const weightKgStr = String(weightKg || "").trim();
+		const unitPriceStr = String(unitPrice || "").trim();
+
+		const hasItemName = itemNameStr.length >= 2;
+		const hasWeight =
+			weightKgStr !== "" &&
+			!isNaN(parseFloat(weightKgStr)) &&
+			parseFloat(weightKgStr) > 0;
+		const hasPrice =
+			unitPriceStr !== "" &&
+			!isNaN(parseFloat(unitPriceStr)) &&
+			parseFloat(unitPriceStr) >= 0;
+		return hasItemName && hasWeight && hasPrice;
+	});
+
+	// 폼 검증 (날짜만 필수, 나머지는 유효성 검사만)
 	function validateForm() {
 		const newErrors = {};
 
+		// 날짜는 필수
 		if (!incomingDate) {
 			newErrors.incomingDate = `${typeLabel}일을 선택해주세요.`;
 		}
 
-		if (!itemName.trim()) {
-			newErrors.itemName = "상품명을 입력해주세요.";
-		} else if (itemName.trim().length < 2) {
+		// 상품명이 입력된 경우 길이 검증
+		const itemNameStr = String(itemName || "").trim();
+		if (itemNameStr && itemNameStr.length < 2) {
 			newErrors.itemName = "상품명은 2자 이상이어야 합니다.";
 		}
 
-		const weight = parseFloat(weightKg);
-		if (!weightKg || isNaN(weight) || weight <= 0) {
-			newErrors.weightKg = "중량은 0보다 큰 값이어야 합니다.";
-		} else if (weight > 100000) {
-			newErrors.weightKg = "중량은 100,000kg 이하여야 합니다.";
+		// 중량이 입력된 경우에만 검증
+		const weightKgStr = String(weightKg || "").trim();
+		const weight = parseFloat(weightKgStr);
+		if (weightKgStr !== "") {
+			if (isNaN(weight) || weight <= 0) {
+				newErrors.weightKg = "중량은 0보다 큰 값이어야 합니다.";
+			} else if (weight > 100000) {
+				newErrors.weightKg = "중량은 100,000kg 이하여야 합니다.";
+			}
 		}
 
-		const price = parseFloat(unitPrice);
-		if (!unitPrice || isNaN(price) || price < 0) {
-			newErrors.unitPrice = "단가는 0 이상이어야 합니다.";
-		} else if (price > 10000000) {
-			newErrors.unitPrice = "단가는 10,000,000원 이하여야 합니다.";
+		// 단가가 입력된 경우에만 검증
+		const unitPriceStr = String(unitPrice || "").trim();
+		const price = parseFloat(unitPriceStr);
+		if (unitPriceStr !== "") {
+			if (isNaN(price) || price < 0) {
+				newErrors.unitPrice = "단가는 0 이상이어야 합니다.";
+			} else if (price > 10000000) {
+				newErrors.unitPrice = "단가는 10,000,000원 이하여야 합니다.";
+			}
 		}
 
-		// 감량 검증
+		// 감량 검증 (감량이 입력된 경우)
 		const deduction = parseFloat(deductionKg) || 0;
 		if (deduction < 0) {
 			newErrors.deductionKg = "감량은 0 이상이어야 합니다.";
-		} else if (deduction >= weight && weight > 0) {
+		} else if (weight > 0 && deduction >= weight) {
 			newErrors.deductionKg = "감량은 총 중량보다 작아야 합니다.";
 		}
 
@@ -245,7 +273,6 @@
 				);
 				document.getElementById(firstError)?.focus();
 			}
-			// 상단에 에러 요약 표시
 			errors.submit = "입력 정보를 확인해주세요.";
 			return;
 		}
@@ -265,20 +292,28 @@
 				formData.append("item_id", selectedItem.id);
 				console.log("🔗 [SUBMIT] 선택된 상품 ID:", selectedItem.id);
 			}
-			formData.append("weight_kg", weightKg);
+			// 빈 값은 빈 문자열로 명시적 전송 (null/undefined/"null" 방지)
+			const weightKgValue = (weightKg !== null && weightKg !== undefined && String(weightKg).trim() !== "")
+				? String(weightKg) : "";
+			const unitPriceValue = (unitPrice !== null && unitPrice !== undefined && String(unitPrice).trim() !== "")
+				? String(unitPrice) : "";
+			formData.append("weight_kg", weightKgValue);
 			formData.append("deduction_kg", deductionKg || "0");
-			formData.append("unit_price", unitPrice);
+			formData.append("unit_price", unitPriceValue);
 			if (notes.trim()) {
 				formData.append("notes", notes.trim());
 			}
 			if (vendorName.trim()) {
 				formData.append("vendor_name", vendorName.trim());
 			}
+			if (vehicleNumber.trim()) {
+				formData.append("vehicle_number", vehicleNumber.trim());
+			}
 			// 차량 무게 전송 (숫자 또는 문자열 모두 처리)
-			if (weight1 !== '' && weight1 !== null && weight1 !== undefined) {
+			if (weight1 !== "" && weight1 !== null && weight1 !== undefined) {
 				formData.append("vehicle_weight_in", weight1.toString());
 			}
-			if (weight2 !== '' && weight2 !== null && weight2 !== undefined) {
+			if (weight2 !== "" && weight2 !== null && weight2 !== undefined) {
 				formData.append("vehicle_weight_out", weight2.toString());
 			}
 
@@ -595,9 +630,7 @@
 						for="itemName"
 						class="block text-sm font-medium notion-text-secondary mb-2"
 					>
-						상품명 <span class="text-red-500" aria-label="필수"
-							>*</span
-						>
+						상품명
 					</label>
 					<div class="relative">
 						<div
@@ -628,8 +661,6 @@
 							class:border-red-500={errors.itemName}
 							class:ring-2={focusedField === "itemName"}
 							class:ring-green-200={focusedField === "itemName"}
-							required
-							aria-required="true"
 							aria-invalid={!!errors.itemName}
 							aria-describedby={errors.itemName
 								? "itemName-error"
@@ -845,24 +876,28 @@
 								: 'text-blue-700'} mb-2 font-mono"
 						>
 							{#if isOutgoing}
-								{formatWeight(weight2)} kg - {formatWeight(weight1)} kg =
+								{formatWeight(weight2)} kg - {formatWeight(
+									weight1,
+								)} kg =
 								<span class="font-bold text-orange-900"
 									>{formatWeight(
-										(parseFloat(weight2) || 0) - (parseFloat(weight1) || 0),
+										(parseFloat(weight2) || 0) -
+											(parseFloat(weight1) || 0),
 									)} kg</span
 								>
 							{:else}
-								{formatWeight(weight1)} kg - {formatWeight(weight2)} kg =
+								{formatWeight(weight1)} kg - {formatWeight(
+									weight2,
+								)} kg =
 								<span class="font-bold text-blue-900"
 									>{formatWeight(
-										(parseFloat(weight1) || 0) - (parseFloat(weight2) || 0),
+										(parseFloat(weight1) || 0) -
+											(parseFloat(weight2) || 0),
 									)} kg</span
 								>
 							{/if}
 						</div>
-						{#if isOutgoing
-							? (parseFloat(weight2) || 0) - (parseFloat(weight1) || 0) <= 0
-							: (parseFloat(weight1) || 0) - (parseFloat(weight2) || 0) <= 0}
+						{#if isOutgoing ? (parseFloat(weight2) || 0) - (parseFloat(weight1) || 0) <= 0 : (parseFloat(weight1) || 0) - (parseFloat(weight2) || 0) <= 0}
 							<p
 								class="text-xs text-red-600 flex items-center justify-center gap-1"
 							>
@@ -1094,9 +1129,7 @@
 						for="weightKg"
 						class="block text-sm font-medium notion-text-secondary mb-2"
 					>
-						중량 (kg) <span class="text-red-500" aria-label="필수"
-							>*</span
-						>
+						중량 (kg)
 					</label>
 					<div class="relative">
 						<div
@@ -1123,7 +1156,6 @@
 							}}
 							onfocus={() => (focusedField = "weightKg")}
 							onblur={() => (focusedField = "")}
-							min="0.01"
 							step="0.01"
 							placeholder="0.00"
 							class="w-full pl-10 pr-14 py-2.5 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
@@ -1141,8 +1173,6 @@
 								weight1 &&
 								weight2 &&
 								isOutgoing}
-							required
-							aria-required="true"
 							aria-invalid={!!errors.weightKg}
 							aria-describedby={errors.weightKg
 								? "weightKg-error"
@@ -1226,7 +1256,10 @@
 						for="deductionKg"
 						class="block text-sm font-medium notion-text-secondary mb-2"
 					>
-						감량 (kg) <span class="text-gray-400 text-xs font-normal">(선택)</span>
+						감량 (kg) <span
+							class="text-gray-400 text-xs font-normal"
+							>(선택)</span
+						>
 					</label>
 					<div class="relative">
 						<div
@@ -1258,9 +1291,13 @@
 							class="w-full pl-10 pr-14 py-2.5 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
 							class:border-red-500={errors.deductionKg}
 							class:ring-2={focusedField === "deductionKg"}
-							class:ring-green-200={focusedField === "deductionKg" && !isOutgoing}
-							class:ring-orange-200={focusedField === "deductionKg" && isOutgoing}
-							aria-describedby={errors.deductionKg ? "deductionKg-error" : "deductionKg-hint"}
+							class:ring-green-200={focusedField ===
+								"deductionKg" && !isOutgoing}
+							class:ring-orange-200={focusedField ===
+								"deductionKg" && isOutgoing}
+							aria-describedby={errors.deductionKg
+								? "deductionKg-error"
+								: "deductionKg-hint"}
 						/>
 						<span
 							class="absolute right-3 top-1/2 -translate-y-1/2 notion-text-tertiary text-sm font-medium pointer-events-none"
@@ -1303,10 +1340,7 @@
 						for="unitPrice"
 						class="block text-sm font-medium notion-text-secondary mb-2"
 					>
-						단가 (원/kg) <span
-							class="text-red-500"
-							aria-label="필수">*</span
-						>
+						단가 (원/kg)
 					</label>
 					<div class="relative">
 						<div
@@ -1342,8 +1376,6 @@
 							class:border-red-500={errors.unitPrice}
 							class:ring-2={focusedField === "unitPrice"}
 							class:ring-green-200={focusedField === "unitPrice"}
-							required
-							aria-required="true"
 							aria-invalid={!!errors.unitPrice}
 							aria-describedby={errors.unitPrice
 								? "unitPrice-error"
@@ -1382,6 +1414,30 @@
 							kg당 매입 단가를 입력하세요.
 						</p>
 					{/if}
+				</div>
+
+				<!-- 차량번호 -->
+				<div>
+					<label
+						for="vehicleNumber"
+						class="block text-sm font-medium notion-text-secondary mb-2"
+					>
+						차량번호
+					</label>
+					<div class="relative">
+						<input
+							type="text"
+							id="vehicleNumber"
+							bind:value={vehicleNumber}
+							onfocus={() => (focusedField = "vehicleNumber")}
+							onblur={() => (focusedField = "")}
+							placeholder="예: 12가 3456"
+							maxlength="20"
+							class="w-full px-4 py-2.5 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
+							class:ring-2={focusedField === "vehicleNumber"}
+							class:ring-green-200={focusedField === "vehicleNumber"}
+						/>
+					</div>
 				</div>
 
 				<!-- 기타사항 -->
@@ -1476,23 +1532,34 @@
 				<div class="pl-6 space-y-0.5 font-mono text-xs">
 					<div class="flex justify-between">
 						<span>총 중량</span>
-						<span>{formatWeight(parseFloat(weightKg) || 0)} kg</span>
+						<span>{formatWeight(parseFloat(weightKg) || 0)} kg</span
+						>
 					</div>
 					{#if parseFloat(deductionKg) > 0}
 						<div class="flex justify-between text-red-600">
 							<span>감량</span>
-							<span>- {formatWeight(parseFloat(deductionKg) || 0)} kg</span>
+							<span
+								>- {formatWeight(parseFloat(deductionKg) || 0)} kg</span
+							>
 						</div>
-						<div class="border-t border-current opacity-30 my-1"></div>
+						<div
+							class="border-t border-current opacity-30 my-1"
+						></div>
 						<div class="flex justify-between font-semibold">
 							<span>실중량</span>
 							<span>{formatWeight(netWeightKg())} kg</span>
 						</div>
 					{/if}
 				</div>
-				<div class="pt-2 border-t {isOutgoing ? 'border-orange-200' : 'border-green-200'}">
+				<div
+					class="pt-2 border-t {isOutgoing
+						? 'border-orange-200'
+						: 'border-green-200'}"
+				>
 					<span class="font-medium">
-						계산: {formatWeight(netWeightKg())} kg × {formatPrice(parseFloat(unitPrice) || 0)} = {formatPrice(totalPrice())}
+						계산: {formatWeight(netWeightKg())} kg × {formatPrice(
+							parseFloat(unitPrice) || 0,
+						)} = {formatPrice(totalPrice())}
 					</span>
 				</div>
 			</div>
@@ -1518,6 +1585,74 @@
 						<p class="text-red-800 font-medium">{errors.submit}</p>
 						<p class="text-red-600 text-sm mt-1">
 							다시 시도하거나 관리자에게 문의하세요.
+						</p>
+					</div>
+				</div>
+			</div>
+		{/if}
+
+		<!-- 상태 미리보기 -->
+		{#if !isComplete()}
+			<div class="notion-card bg-yellow-50 border-yellow-200">
+				<div class="flex items-start gap-3">
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						class="h-5 w-5 text-yellow-600 mt-0.5 flex-shrink-0"
+						viewBox="0 0 20 20"
+						fill="currentColor"
+					>
+						<path
+							fill-rule="evenodd"
+							d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"
+							clip-rule="evenodd"
+						/>
+					</svg>
+					<div>
+						<p class="text-yellow-800 font-medium">
+							⏳ "대기중" 상태로 저장됩니다
+						</p>
+						<p class="text-yellow-700 text-sm mt-1">
+							필수 정보(상품명, 중량, 단가)를 모두 입력하면 "완료"
+							상태로 저장됩니다.
+						</p>
+					</div>
+				</div>
+			</div>
+		{:else}
+			<div
+				class="notion-card {isOutgoing
+					? 'bg-orange-50 border-orange-200'
+					: 'bg-green-50 border-green-200'}"
+			>
+				<div class="flex items-start gap-3">
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						class="h-5 w-5 {isOutgoing
+							? 'text-orange-600'
+							: 'text-green-600'} mt-0.5 flex-shrink-0"
+						viewBox="0 0 20 20"
+						fill="currentColor"
+					>
+						<path
+							fill-rule="evenodd"
+							d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
+							clip-rule="evenodd"
+						/>
+					</svg>
+					<div>
+						<p
+							class="{isOutgoing
+								? 'text-orange-800'
+								: 'text-green-800'} font-medium"
+						>
+							✅ "완료" 상태로 저장됩니다
+						</p>
+						<p
+							class="{isOutgoing
+								? 'text-orange-700'
+								: 'text-green-700'} text-sm mt-1"
+						>
+							모든 필수 정보가 입력되어 있습니다.
 						</p>
 					</div>
 				</div>
@@ -1550,19 +1685,35 @@
 					</div>
 				{:else}
 					<div class="flex items-center justify-center gap-2">
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-5 w-5"
-							viewBox="0 0 20 20"
-							fill="currentColor"
-						>
-							<path
-								fill-rule="evenodd"
-								d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-								clip-rule="evenodd"
-							/>
-						</svg>
-						<span>{typeLabel} 등록</span>
+						{#if isComplete()}
+							<svg
+								xmlns="http://www.w3.org/2000/svg"
+								class="h-5 w-5"
+								viewBox="0 0 20 20"
+								fill="currentColor"
+							>
+								<path
+									fill-rule="evenodd"
+									d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+									clip-rule="evenodd"
+								/>
+							</svg>
+							<span>{typeLabel} 등록 (완료)</span>
+						{:else}
+							<svg
+								xmlns="http://www.w3.org/2000/svg"
+								class="h-5 w-5"
+								viewBox="0 0 20 20"
+								fill="currentColor"
+							>
+								<path
+									fill-rule="evenodd"
+									d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"
+									clip-rule="evenodd"
+								/>
+							</svg>
+							<span>{typeLabel} 등록 (대기중)</span>
+						{/if}
 					</div>
 				{/if}
 			</button>

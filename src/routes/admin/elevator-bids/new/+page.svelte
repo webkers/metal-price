@@ -16,6 +16,10 @@
 	let status = $state('ongoing');
 	let notes = $state('');
 
+	// 공고문 파일 상태
+	let announcementFile = $state(null);
+	let announcementFileName = $state('');
+
 	// 다중 입력 상태
 	let itemsInfo = $state([{ weight_type: 'passenger', weight_value: 0, floors: 0, quantity: 1 }]);
 	let bidResults = $state([]);
@@ -116,6 +120,9 @@
 			}
 			if (notes.trim()) {
 				formData.append('notes', notes);
+			}
+			if (announcementFile) {
+				formData.append('announcement_file', announcementFile);
 			}
 
 			const response = await fetch('?/create', {
@@ -278,6 +285,36 @@
 			{#if errors.bidResults}
 				<div class="text-error text-sm mt-2">{errors.bidResults}</div>
 			{/if}
+		</div>
+
+		<!-- 공고문 파일 -->
+		<div class="bg-base-100 rounded-lg shadow p-6 mb-6">
+			<h2 class="text-lg font-semibold mb-4">공고문 파일 (선택)</h2>
+			<p class="text-sm text-gray-500 mb-3">
+				PDF, HWP, DOCX 파일을 업로드하면 텍스트 내용이 자동 추출됩니다.
+			</p>
+			<div class="form-control">
+				<input
+					type="file"
+					class="file-input file-input-bordered w-full"
+					accept=".pdf,.hwp,.docx"
+					onchange={(e) => {
+						const file = e.target.files?.[0];
+						if (file) {
+							announcementFile = file;
+							announcementFileName = file.name;
+						} else {
+							announcementFile = null;
+							announcementFileName = '';
+						}
+					}}
+				/>
+				{#if announcementFileName}
+					<label class="label">
+						<span class="label-text-alt text-info">선택된 파일: {announcementFileName}</span>
+					</label>
+				{/if}
+			</div>
 		</div>
 
 		<!-- 메모 -->

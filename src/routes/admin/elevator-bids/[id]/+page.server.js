@@ -1,5 +1,6 @@
 import { redirect, fail, error } from '@sveltejs/kit';
 import { z } from 'zod';
+import { extractTextFromFile, SUPPORTED_EXTENSIONS } from '$lib/server/documentParser.js';
 
 // 물건정보 스키마
 const ItemInfoSchema = z.object({
@@ -116,6 +117,25 @@ export const actions = {
 			const notesRaw = formData.get('notes')?.toString().trim();
 			const notes = notesRaw && notesRaw.length > 0 ? notesRaw : undefined;
 
+			// 공고문 파일 처리
+			let announcementContent = undefined;
+			const announcementFile = formData.get('announcement_file');
+			const clearAnnouncement = formData.get('clear_announcement') === 'true';
+
+			if (clearAnnouncement) {
+				// 공고문 내용 삭제 요청
+				announcementContent = null;
+			} else if (announcementFile && announcementFile instanceof File && announcementFile.size > 0) {
+				console.log('🔵 [UPDATE ELEVATOR BID] 공고문 파일 업로드:', announcementFile.name, announcementFile.size);
+				const extractResult = await extractTextFromFile(announcementFile);
+				if (!extractResult.success) {
+					console.error('❌ [UPDATE ELEVATOR BID] 공고문 파싱 실패:', extractResult.error);
+					return fail(400, { error: extractResult.error });
+				}
+				announcementContent = extractResult.content;
+				console.log('✅ [UPDATE ELEVATOR BID] 공고문 텍스트 추출 완료:', announcementContent.length, '자');
+			}
+
 			// JSONB 필드 파싱
 			let itemsInfo = [];
 			let bidResults = [];
@@ -165,20 +185,27 @@ export const actions = {
 			}
 
 			// elevator_bids 테이블 UPDATE
+			const updateData = {
+				announcement_date: announcementDate,
+				announcement_title: announcementTitle,
+				region_sido: regionSido,
+				region_sigungu: regionSigungu,
+				region_eupmyeondong: regionEupmyeondong,
+				sale_type: saleType,
+				status,
+				items_info: itemsInfo,
+				notes,
+				updated_by: user.id
+			};
+
+			// 공고문 내용 업데이트 (undefined가 아닐 때만)
+			if (announcementContent !== undefined) {
+				updateData.announcement_content = announcementContent;
+			}
+
 			const { error: updateError } = await supabase
 				.from('elevator_bids')
-				.update({
-					announcement_date: announcementDate,
-					announcement_title: announcementTitle,
-					region_sido: regionSido,
-					region_sigungu: regionSigungu,
-					region_eupmyeondong: regionEupmyeondong,
-					sale_type: saleType,
-					status,
-					items_info: itemsInfo,
-					notes,
-					updated_by: user.id
-				})
+				.update(updateData)
 				.eq('id', id);
 
 			if (updateError) {

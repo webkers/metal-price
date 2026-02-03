@@ -1,5 +1,6 @@
 import { redirect, fail } from '@sveltejs/kit';
 import { z } from 'zod';
+import { extractTextFromFile, SUPPORTED_EXTENSIONS } from '$lib/server/documentParser.js';
 
 // 물건정보 스키마
 const ItemInfoSchema = z.object({
@@ -88,6 +89,20 @@ export const actions = {
 			const notesRaw = formData.get('notes')?.toString().trim();
 			const notes = notesRaw && notesRaw.length > 0 ? notesRaw : undefined;
 
+			// 공고문 파일 처리
+			let announcementContent = null;
+			const announcementFile = formData.get('announcement_file');
+			if (announcementFile && announcementFile instanceof File && announcementFile.size > 0) {
+				console.log('🔵 [CREATE ELEVATOR BID] 공고문 파일 업로드:', announcementFile.name, announcementFile.size);
+				const extractResult = await extractTextFromFile(announcementFile);
+				if (!extractResult.success) {
+					console.error('❌ [CREATE ELEVATOR BID] 공고문 파싱 실패:', extractResult.error);
+					return fail(400, { error: extractResult.error });
+				}
+				announcementContent = extractResult.content;
+				console.log('✅ [CREATE ELEVATOR BID] 공고문 텍스트 추출 완료:', announcementContent.length, '자');
+			}
+
 			// JSONB 필드 파싱
 			let itemsInfo = [];
 			let bidResults = [];
@@ -150,21 +165,28 @@ export const actions = {
 			console.log('✅ [CREATE ELEVATOR BID] Zod 검증 통과');
 
 			// elevator_bids 테이블에 INSERT
+			const insertData = {
+				announcement_date: announcementDate,
+				announcement_title: announcementTitle,
+				region_sido: regionSido,
+				region_sigungu: regionSigungu,
+				region_eupmyeondong: regionEupmyeondong,
+				sale_type: saleType,
+				status,
+				items_info: itemsInfo,
+				notes,
+				created_by: user.id,
+				updated_by: user.id
+			};
+
+			// 공고문 내용이 있으면 추가
+			if (announcementContent) {
+				insertData.announcement_content = announcementContent;
+			}
+
 			const { data: newBid, error: insertError } = await supabase
 				.from('elevator_bids')
-				.insert({
-					announcement_date: announcementDate,
-					announcement_title: announcementTitle,
-					region_sido: regionSido,
-					region_sigungu: regionSigungu,
-					region_eupmyeondong: regionEupmyeondong,
-					sale_type: saleType,
-					status,
-					items_info: itemsInfo,
-					notes,
-					created_by: user.id,
-					updated_by: user.id
-				})
+				.insert(insertData)
 				.select()
 				.single();
 

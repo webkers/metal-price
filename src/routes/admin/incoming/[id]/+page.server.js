@@ -1,30 +1,42 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 
-// 입력 검증 스키마
+// 입력 검증 스키마 (필수 정보를 선택 사항으로 변경 - 상태 관리 기능)
+// 비즈니스 로직 검증(positive, max 등)은 수동 검증에서 처리하므로 Zod는 타입만 검증
 const IncomingItemUpdateSchema = z.object({
-    incoming_date: z.string()
-        .min(1, '입고일을 선택해주세요')
-        .regex(/^\d{4}-\d{2}-\d{2}$/, '올바른 날짜 형식이 아닙니다'),
-    item_name: z.string()
-        .min(1, '상품명을 입력해주세요')
-        .max(200, '상품명은 200자 이하여야 합니다'),
-    item_id: z.string().uuid().optional(),
-    weight_kg: z.number()
-        .positive('중량은 0보다 커야 합니다')
-        .max(100000, '중량은 100,000kg 이하여야 합니다'),
-    deduction_kg: z.number()
-        .nonnegative('감량은 0 이상이어야 합니다')
-        .max(100000, '감량은 100,000kg 이하여야 합니다')
-        .default(0),
-    unit_price: z.number()
-        .nonnegative('단가는 0 이상이어야 합니다')
-        .max(10000000, '단가는 10,000,000원 이하여야 합니다'),
-    notes: z.string().optional(),
-    vendor_name: z.string().trim().max(200).optional(),
-    vehicle_weight_in: z.number().positive().max(100000).optional().nullable(),
-    vehicle_weight_out: z.number().positive().max(100000).optional().nullable()
+	incoming_date: z.string()
+		.min(1, '날짜를 선택해주세요')
+		.regex(/^\d{4}-\d{2}-\d{2}$/, '올바른 날짜 형식이 아닙니다'),
+	item_name: z.string()
+		.max(200, '상품명은 200자 이하여야 합니다')
+		.nullish(),
+	item_id: z.string().uuid().nullish(),
+	// null 허용: 대기중 상태로 저장 가능 (비즈니스 검증은 수동으로)
+	weight_kg: z.number().nullable().optional(),
+	deduction_kg: z.number().nonnegative().max(100000).default(0),
+	// null 허용: 대기중 상태로 저장 가능 (비즈니스 검증은 수동으로)
+	unit_price: z.number().nullable().optional(),
+	notes: z.string().nullish(),
+	vendor_name: z.string().trim().max(200).nullish(),
+	vehicle_number: z.string().trim().max(20).nullish(),
+	vehicle_weight_in: z.number().nullable().optional(),
+	vehicle_weight_out: z.number().nullable().optional()
 });
+
+/**
+ * 필수 정보 완성도에 따라 상태 결정
+ * @param {string|null|undefined} itemName - 상품명
+ * @param {number|null|undefined} weightKg - 중량
+ * @param {number|null|undefined} unitPrice - 단가
+ * @returns {'pending' | 'completed'} 상태
+ */
+function determineStatus(itemName, weightKg, unitPrice) {
+	const hasItemName = itemName && typeof itemName === 'string' && itemName.trim().length >= 2;
+	const hasWeight = weightKg !== null && weightKg !== undefined && !isNaN(weightKg) && weightKg > 0;
+	const hasPrice = unitPrice !== null && unitPrice !== undefined && !isNaN(unitPrice) && unitPrice >= 0;
+
+	return (hasItemName && hasWeight && hasPrice) ? 'completed' : 'pending';
+}
 
 /** @type {import('./$types').PageServerLoad} */
 export async function load({ locals, params }) {
@@ -45,7 +57,7 @@ export async function load({ locals, params }) {
 		// 특정 거래 데이터 로드
 		const { data: item, error: itemError } = await supabase
 			.from('incoming_items')
-            .select(`
+			.select(`
 				id,
 				incoming_date,
 				item_name,
@@ -54,8 +66,9 @@ export async function load({ locals, params }) {
 				deduction_kg,
 				unit_price,
 				total_price,
-                notes,
-                vendor_name,
+				notes,
+				vendor_name,
+				vehicle_number,
 				vehicle_weight_in,
 				vehicle_weight_out,
 				transaction_type,
@@ -83,31 +96,31 @@ export async function load({ locals, params }) {
 			.eq('is_active', true)
 			.order('metal_name', { ascending: true });
 
-        // 기존 사용 거래처 목록 로드 (자동완성용)
-        const { data: vendorRows } = await supabase
-            .from('incoming_items')
-            .select('vendor_name')
-            .not('vendor_name', 'is', null)
-            .neq('vendor_name', '')
-            .order('vendor_name', { ascending: true })
-            .limit(100);
+		// 기존 사용 거래처 목록 로드 (자동완성용)
+		const { data: vendorRows } = await supabase
+			.from('incoming_items')
+			.select('vendor_name')
+			.not('vendor_name', 'is', null)
+			.neq('vendor_name', '')
+			.order('vendor_name', { ascending: true })
+			.limit(100);
 
-        const vendorNames = (vendorRows || [])
-            .map((r) => r.vendor_name)
-            .filter((v, i, arr) => !!v && arr.indexOf(v) === i);
+		const vendorNames = (vendorRows || [])
+			.map((r) => r.vendor_name)
+			.filter((v, i, arr) => !!v && arr.indexOf(v) === i);
 
 		const typeLabel = item.transaction_type === 'outgoing' ? '출고' : '입고';
 
-        return {
-            item,
-            items: items || [],
-            prices: prices || [],
-            vendorNames,
-            meta: {
-                title: `${typeLabel} 수정: ${item.item_name} - Metal Price Admin`,
-                description: `${item.item_name} ${typeLabel} 기록을 수정합니다.`
-            }
-        };
+		return {
+			item,
+			items: items || [],
+			prices: prices || [],
+			vendorNames,
+			meta: {
+				title: `${typeLabel} 수정: ${item.item_name} - Metal Price Admin`,
+				description: `${item.item_name} ${typeLabel} 기록을 수정합니다.`
+			}
+		};
 	} catch (err) {
 		console.error('Page load error:', err);
 		if (err.status) throw err; // 이미 error() 객체인 경우
@@ -141,76 +154,124 @@ export const actions = {
 		try {
 			const formData = await request.formData();
 			const incomingDate = formData.get('incoming_date')?.toString().trim();
-			const itemName = formData.get('item_name')?.toString().trim();
-            const weightKgStr = formData.get('weight_kg')?.toString();
-            const unitPriceStr = formData.get('unit_price')?.toString();
-      const notesRaw = formData.get('notes')?.toString().trim();
-      const notes = notesRaw && notesRaw.length > 0 ? notesRaw : undefined;
-      const itemIdStr = formData.get('item_id')?.toString().trim() || null;
-            const vendorNameRaw = formData.get('vendor_name')?.toString().trim();
-            const vendorName = vendorNameRaw && vendorNameRaw.length > 0 ? vendorNameRaw : undefined;
+			const itemNameRaw = formData.get('item_name')?.toString();
+			const itemName = itemNameRaw?.trim() || null;
+			const weightKgStr = formData.get('weight_kg')?.toString();
+			const unitPriceStr = formData.get('unit_price')?.toString();
+			const notesRaw = formData.get('notes')?.toString();
+			const notes = notesRaw?.trim() || null;
+			const itemIdStr = formData.get('item_id')?.toString().trim() || null;
+			const vendorNameRaw = formData.get('vendor_name')?.toString();
+			const vendorName = vendorNameRaw?.trim() || null;
+			const vehicleNumberRaw = formData.get('vehicle_number')?.toString();
+			const vehicleNumber = vehicleNumberRaw?.trim() || null;
 
 			// 차량 무게 파싱
 			const vehicleWeightInStr = formData.get('vehicle_weight_in')?.toString();
 			const vehicleWeightOutStr = formData.get('vehicle_weight_out')?.toString();
-			const vehicleWeightIn = vehicleWeightInStr ? parseFloat(vehicleWeightInStr) : null;
-			const vehicleWeightOut = vehicleWeightOutStr ? parseFloat(vehicleWeightOutStr) : null;
 
 			// 감량 파싱
 			const deductionKgStr = formData.get('deduction_kg')?.toString();
 
-			// 숫자 변환
-			const weightKg = parseFloat(weightKgStr || '0');
-			const unitPrice = parseFloat(unitPriceStr || '0');
-			const deductionKg = parseFloat(deductionKgStr || '0');
-
-			// 기본 검증
-			if (!incomingDate || !itemName) {
-				return fail(400, { error: '필수 항목을 입력해주세요' });
+			// 숫자 변환 헬퍼 함수 (빈 값, "null", "undefined", NaN 모두 null로 처리)
+			function parseNumericValue(str, defaultValue = null) {
+				if (!str) return defaultValue;
+				const trimmed = str.trim().toLowerCase();
+				if (trimmed === '' || trimmed === 'null' || trimmed === 'undefined' || trimmed === 'nan') {
+					return defaultValue;
+				}
+				const parsed = parseFloat(str);
+				return isNaN(parsed) ? defaultValue : parsed;
 			}
 
-			if (isNaN(weightKg) || weightKg <= 0) {
-				return fail(400, { error: '중량을 올바르게 입력해주세요' });
+			// 숫자 변환 (빈 값이면 null로 처리 - 대기중 상태 저장 가능)
+			const weightKg = parseNumericValue(weightKgStr, null);
+			const unitPrice = parseNumericValue(unitPriceStr, null);
+			const deductionKg = parseNumericValue(deductionKgStr, 0);
+			const vehicleWeightIn = parseNumericValue(vehicleWeightInStr, null);
+			const vehicleWeightOut = parseNumericValue(vehicleWeightOutStr, null);
+
+			console.log('🔵 [UPDATE] 파싱된 값:', { weightKgStr, weightKg, unitPriceStr, unitPrice, deductionKgStr, deductionKg });
+
+			// 기본 검증 - 날짜만 필수, 나머지는 상태 관리로 처리
+			if (!incomingDate) {
+				return fail(400, { error: '날짜를 입력해주세요' });
 			}
 
-			if (isNaN(unitPrice) || unitPrice < 0) {
-				return fail(400, { error: '단가를 올바르게 입력해주세요' });
+			// 중량이 입력된 경우에만 검증 (null은 허용 - 대기중 상태)
+			if (weightKg !== null && (isNaN(weightKg) || weightKg <= 0)) {
+				console.log('❌ [UPDATE] 중량 검증 실패:', { weightKg });
+				return fail(400, { error: '중량은 0보다 커야 합니다' });
 			}
 
+			// 단가가 입력된 경우에만 검증 (null은 허용 - 대기중 상태)
+			if (unitPrice !== null && (isNaN(unitPrice) || unitPrice < 0)) {
+				console.log('❌ [UPDATE] 단가 검증 실패:', { unitPrice });
+				return fail(400, { error: '단가는 0 이상이어야 합니다' });
+			}
+
+			// 감량 검증
 			if (isNaN(deductionKg) || deductionKg < 0) {
-				return fail(400, { error: '감량을 올바르게 입력해주세요' });
+				return fail(400, { error: '감량은 0 이상이어야 합니다' });
 			}
 
-			// 감량이 총 중량보다 크거나 같으면 에러
-			if (deductionKg >= weightKg) {
+			// 감량이 총 중량보다 크거나 같으면 에러 (둘 다 입력된 경우에만)
+			if (weightKg !== null && weightKg > 0 && deductionKg >= weightKg) {
 				return fail(400, { error: '감량은 총 중량보다 작아야 합니다.' });
 			}
 
+			// 상태 자동 결정
+			const status = determineStatus(itemName, weightKg, unitPrice);
+			console.log('🔵 [UPDATE] 결정된 상태:', status);
+
 			// 스키마 검증
-      const validation = IncomingItemUpdateSchema.safeParse({
+			const validation = IncomingItemUpdateSchema.safeParse({
 				incoming_date: incomingDate,
 				item_name: itemName,
-        item_id: itemIdStr ?? undefined,
+				item_id: itemIdStr ?? undefined,
 				weight_kg: weightKg,
 				deduction_kg: deductionKg,
 				unit_price: unitPrice,
-                notes,
-                vendor_name: vendorName,
+				notes,
+				vendor_name: vendorName,
+				vehicle_number: vehicleNumber,
 				vehicle_weight_in: vehicleWeightIn,
 				vehicle_weight_out: vehicleWeightOut
 			});
 
 			if (!validation.success) {
-				const errors = validation.error.errors || [];
-				return fail(400, {
-					error: errors[0]?.message || '입력 데이터가 유효하지 않습니다'
-				});
+				console.log('❌ [UPDATE] Zod 검증 실패:', JSON.stringify(validation.error.issues, null, 2));
+
+				// Zod 에러에서 사용자 친화적 메시지 추출
+				let errorMessage = '입력 데이터가 유효하지 않습니다';
+				const issues = validation.error.issues || [];
+
+				for (const issue of issues) {
+					// union 에러의 경우 unionErrors 내부 메시지 확인
+					if (issue.code === 'invalid_union' && issue.unionErrors) {
+						for (const unionError of issue.unionErrors) {
+							const subIssue = unionError.issues?.[0];
+							if (subIssue?.message && subIssue.message !== 'Invalid input') {
+								errorMessage = subIssue.message;
+								break;
+							}
+						}
+						if (errorMessage !== '입력 데이터가 유효하지 않습니다') break;
+					} else if (issue.message && issue.message !== 'Invalid input') {
+						errorMessage = issue.message;
+						break;
+					}
+				}
+
+				return fail(400, { error: errorMessage });
 			}
 
+			console.log('✅ [UPDATE] 검증 통과');
+
 			// 존재 여부 확인
-      const { data: existing } = await supabase
+			const { data: existing } = await supabase
 				.from('incoming_items')
-        .select('item_name')
+				.select('item_name')
 				.eq('id', id)
 				.single();
 
@@ -219,34 +280,36 @@ export const actions = {
 			}
 
 			// 데이터 업데이트
-      // item_id가 온 경우 존재/활성 확인
-      if (itemIdStr) {
-        const { data: itemCheck, error: itemCheckError } = await supabase
-          .from('items')
-          .select('id, is_active')
-          .eq('id', itemIdStr)
-          .single();
-        if (itemCheckError || !itemCheck) {
-          return fail(400, { error: '유효하지 않은 상품입니다.' });
-        }
-        if (itemCheck.is_active === false) {
-          return fail(400, { error: '비활성 상품은 선택할 수 없습니다.' });
-        }
-      }
+			// item_id가 온 경우 존재/활성 확인
+			if (itemIdStr) {
+				const { data: itemCheck, error: itemCheckError } = await supabase
+					.from('items')
+					.select('id, is_active')
+					.eq('id', itemIdStr)
+					.single();
+				if (itemCheckError || !itemCheck) {
+					return fail(400, { error: '유효하지 않은 상품입니다.' });
+				}
+				if (itemCheck.is_active === false) {
+					return fail(400, { error: '비활성 상품은 선택할 수 없습니다.' });
+				}
+			}
 
-      const { data, error: updateError } = await supabase
+			const { data, error: updateError } = await supabase
 				.from('incoming_items')
 				.update({
 					incoming_date: incomingDate,
-					item_name: itemName,
-          item_id: itemIdStr,
+					item_name: itemName || null,
+					item_id: itemIdStr,
 					weight_kg: weightKg,
 					deduction_kg: deductionKg,
 					unit_price: unitPrice,
-                    notes,
-                    vendor_name: vendorName,
+					notes,
+					vendor_name: vendorName,
+					vehicle_number: vehicleNumber,
 					vehicle_weight_in: vehicleWeightIn,
-					vehicle_weight_out: vehicleWeightOut
+					vehicle_weight_out: vehicleWeightOut,
+					status
 				})
 				.eq('id', id)
 				.select()

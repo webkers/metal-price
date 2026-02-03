@@ -2,58 +2,60 @@ import { error, fail, redirect } from '@sveltejs/kit';
 
 /** @type {import('./$types').PageServerLoad} */
 export async function load({ locals, request }) {
-    const { supabase, user, profile } = locals;
+	const { supabase, user, profile } = locals;
 
 	// 관리자 권한 확인
 	if (!user || profile?.role !== 'admin') {
 		throw redirect(303, '/login?error=unauthorized');
 	}
 
-    try {
-        // 기간 파라미터 파싱 (YYYY-MM-DD)
-        const url = new URL(request.url);
-        const startQ = url.searchParams.get('start');
-        const endQ = url.searchParams.get('end');
-        const typeFilter = url.searchParams.get('type') || 'all'; // 거래 유형 필터
+	try {
+		// 기간 파라미터 파싱 (YYYY-MM-DD)
+		const url = new URL(request.url);
+		const startQ = url.searchParams.get('start');
+		const endQ = url.searchParams.get('end');
+		const typeFilter = url.searchParams.get('type') || 'all'; // 거래 유형 필터
 
-        const fmt = (d) => {
-            const y = d.getFullYear();
-            const m = `${d.getMonth() + 1}`.padStart(2, '0');
-            const day = `${d.getDate()}`.padStart(2, '0');
-            return `${y}-${m}-${day}`;
-        };
-        const isValidDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
-        const addMonths = (date, months) => {
-            const d = new Date(date);
-            d.setMonth(d.getMonth() + months);
-            return d;
-        };
+		const fmt = (d) => {
+			const y = d.getFullYear();
+			const m = `${d.getMonth() + 1}`.padStart(2, '0');
+			const day = `${d.getDate()}`.padStart(2, '0');
+			return `${y}-${m}-${day}`;
+		};
+		const isValidDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+		const addMonths = (date, months) => {
+			const d = new Date(date);
+			d.setMonth(d.getMonth() + months);
+			return d;
+		};
 
-        const today = new Date();
-        const end = isValidDate(endQ) ? endQ : fmt(today);
-        const start = isValidDate(startQ) ? startQ : fmt(addMonths(today, -1));
+		const today = new Date();
+		const end = isValidDate(endQ) ? endQ : fmt(today);
+		const start = isValidDate(startQ) ? startQ : fmt(addMonths(today, -1));
 
-        const [from, to] = start > end ? [end, start] : [start, end];
+		const [from, to] = start > end ? [end, start] : [start, end];
 
 		// 입고/출고 데이터 로드 (날짜순 최신순)
-        let query = supabase
+		let query = supabase
 			.from('incoming_items')
 			.select(`
 				id,
 				incoming_date,
 				item_name,
 				vendor_name,
+				vehicle_number,
 				weight_kg,
 				deduction_kg,
 				unit_price,
 				total_price,
 				notes,
 				transaction_type,
+				status,
 				created_at,
 				updated_at
 			`)
-            .gte('incoming_date', from)
-            .lte('incoming_date', to);
+			.gte('incoming_date', from)
+			.lte('incoming_date', to);
 
 		// 거래 유형 필터 적용
 		if (typeFilter === 'incoming') {
@@ -104,11 +106,11 @@ export async function load({ locals, request }) {
 			}
 		};
 
-        return {
+		return {
 			incomingItems: allItems,
 			stats,
 			typeFilter,
-            range: { start: from, end: to },
+			range: { start: from, end: to },
 			meta: {
 				title: '입출고 관리 - Metal Price Admin',
 				description: '고철 입출고 내역을 관리하고 조회합니다.'
