@@ -3,7 +3,7 @@
  * PDF, DOCX, HWP 파일에서 텍스트 추출
  */
 
-import { PDFParse } from 'pdf-parse';
+// pdf-parse는 Vercel 서버리스 환경에서 정적 import 시 실패하므로 동적 import 사용
 
 /** @type {string[]} */
 export const SUPPORTED_EXTENSIONS = ['pdf', 'docx', 'hwp'];
@@ -45,6 +45,10 @@ function cleanExtractedText(text) {
  * @returns {Promise<string>}
  */
 async function extractPdf(buffer) {
+	// 동적 import로 Vercel 서버리스 환경 호환성 확보
+	const pdfParseModule = await import('pdf-parse');
+	const PDFParse = pdfParseModule.PDFParse || pdfParseModule.default?.PDFParse || pdfParseModule.default;
+
 	const parser = new PDFParse({ data: buffer });
 	const textResult = await parser.getText({
 		cellSeparator: ' ',  // 탭 대신 공백 사용

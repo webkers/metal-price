@@ -767,11 +767,6 @@
 							총 금액
 						</th>
 						<th
-							class="hidden lg:table-cell px-6 py-3 text-left text-xs font-medium notion-text-secondary uppercase tracking-wider"
-						>
-							기타사항
-						</th>
-						<th
 							class="px-4 md:px-6 py-3 text-center text-xs font-medium notion-text-secondary uppercase tracking-wider"
 						>
 							작업
@@ -828,14 +823,6 @@
 										>
 									{/if}
 								</div>
-								<!-- 모바일에서 기타사항 표시 -->
-								{#if item.notes}
-									<div
-										class="lg:hidden text-xs notion-text-tertiary mt-1 truncate max-w-[150px]"
-									>
-										{item.notes}
-									</div>
-								{/if}
 							</td>
 							<td
 								class="hidden sm:table-cell px-4 md:px-6 py-4 whitespace-nowrap text-sm notion-text-tertiary"
@@ -872,11 +859,6 @@
 								class="px-4 md:px-6 py-4 whitespace-nowrap text-sm font-semibold notion-text-primary text-right"
 							>
 								{formatPrice(item.total_price)}
-							</td>
-							<td
-								class="hidden lg:table-cell px-6 py-4 text-sm notion-text-tertiary max-w-xs truncate"
-							>
-								{item.notes || "-"}
 							</td>
 							<td
 								class="px-4 md:px-6 py-4 whitespace-nowrap text-center text-sm"

@@ -12,6 +12,7 @@
 	// 수동 입력 필드 (선택) - item에 저장된 값이 있으면 기본값으로 사용
 	let vehicleNumber = $state(item?.vehicle_number || '');
 	let workerName = $state('');
+	let showPrice = $state(true); // 단가/금액 표기 여부
 
 	// 회사 정보 (Phase 1: 하드코딩)
 	const companyInfo = {
@@ -113,7 +114,7 @@
 		<!-- 모달 헤더 -->
 		<div class="flex items-center justify-between p-4 border-b">
 			<h2 id="certificate-title" class="text-lg font-semibold">
-				📄 계량확인서 미리보기 (A4 가로 - 2장)
+				계량확인서 미리보기 (A4 가로 - 2장)
 			</h2>
 			<button
 				type="button"
@@ -129,7 +130,7 @@
 
 		<!-- 추가 입력 필드 -->
 		<div class="p-4 bg-gray-50 border-b">
-			<div class="grid grid-cols-2 gap-4">
+			<div class="grid grid-cols-3 gap-4">
 				<div>
 					<label for="vehicleNumber" class="block text-sm font-medium text-gray-700 mb-1">
 						차량번호 (선택)
@@ -153,6 +154,16 @@
 						placeholder="예: 홍길동"
 						class="w-full px-3 py-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none"
 					/>
+				</div>
+				<div class="flex items-end">
+					<label class="flex items-center gap-2 cursor-pointer select-none">
+						<input
+							type="checkbox"
+							bind:checked={showPrice}
+							class="w-5 h-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+						/>
+						<span class="text-sm font-medium text-gray-700">단가 표기</span>
+					</label>
 				</div>
 			</div>
 		</div>
@@ -189,20 +200,20 @@
 									<td class="border border-gray-600 px-2 py-1.5 font-medium">{item?.item_name}</td>
 								</tr>
 								<tr>
-									<th class="border border-gray-600 bg-gray-100 px-2 py-1.5 text-left">총중량</th>
+									<th class="border border-gray-600 bg-gray-100 px-2 py-1.5 text-left">입고차량</th>
 									<td class="border border-gray-600 px-2 py-1.5">
 										{#if item?.vehicle_weight_in}
-											<span class="text-gray-500 text-xs">({formatTime(item?.created_at)})</span>
+											<span class="font-medium">{formatNumber(item?.vehicle_weight_in)} kg</span>
+										{:else}
+											<span class="text-gray-400">-</span>
 										{/if}
-										<span class="font-medium ml-1">{formatNumber(item?.vehicle_weight_in || item?.weight_kg)} kg</span>
 									</td>
 								</tr>
 								<tr>
-									<th class="border border-gray-600 bg-gray-100 px-2 py-1.5 text-left">공차중량</th>
+									<th class="border border-gray-600 bg-gray-100 px-2 py-1.5 text-left">출고차량</th>
 									<td class="border border-gray-600 px-2 py-1.5">
 										{#if item?.vehicle_weight_out}
-											<span class="text-gray-500 text-xs">({formatTime(item?.updated_at)})</span>
-											<span class="font-medium ml-1">{formatNumber(item?.vehicle_weight_out)} kg</span>
+											<span class="font-medium">{formatNumber(item?.vehicle_weight_out)} kg</span>
 										{:else}
 											<span class="text-gray-400">-</span>
 										{/if}
@@ -218,12 +229,14 @@
 										{formatNumber(item?.deduction_kg || 0)} kg / {formatNumber(netWeight)} kg
 									</td>
 								</tr>
-								<tr>
-									<th class="border border-gray-600 bg-gray-100 px-2 py-1.5 text-left">단가/금액</th>
-									<td class="border border-gray-600 px-2 py-1.5">
-										{formatNumber(item?.unit_price)} 원 / <span class="font-bold">{formatPrice(item?.total_price)} 원</span>
-									</td>
-								</tr>
+								{#if showPrice}
+									<tr>
+										<th class="border border-gray-600 bg-gray-100 px-2 py-1.5 text-left">단가/금액</th>
+										<td class="border border-gray-600 px-2 py-1.5">
+											{formatNumber(item?.unit_price)} 원 / <span class="font-bold">{formatPrice(item?.total_price)} 원</span>
+										</td>
+									</tr>
+								{/if}
 								<tr>
 									<th class="border border-gray-600 bg-gray-100 px-2 py-1.5 text-left">비 고</th>
 									<td class="border border-gray-600 px-2 py-1.5 text-xs">{item?.notes || ''}</td>
@@ -305,19 +318,19 @@
 							<td class="font-medium">{item?.item_name}</td>
 						</tr>
 						<tr>
-							<th>총중량</th>
+							<th>입고차량</th>
 							<td>
 								{#if item?.vehicle_weight_in}
-									<span class="time">({formatTime(item?.created_at)})</span>
+									{formatNumber(item?.vehicle_weight_in)} kg
+								{:else}
+									-
 								{/if}
-								{formatNumber(item?.vehicle_weight_in || item?.weight_kg)} kg
 							</td>
 						</tr>
 						<tr>
-							<th>공차중량</th>
+							<th>출고차량</th>
 							<td>
 								{#if item?.vehicle_weight_out}
-									<span class="time">({formatTime(item?.updated_at)})</span>
 									{formatNumber(item?.vehicle_weight_out)} kg
 								{:else}
 									-
@@ -332,10 +345,12 @@
 							<th>감량/인수량</th>
 							<td>{formatNumber(item?.deduction_kg || 0)} kg / {formatNumber(netWeight)} kg</td>
 						</tr>
-						<tr>
-							<th>단가/금액</th>
-							<td>{formatNumber(item?.unit_price)} 원 / <strong>{formatPrice(item?.total_price)} 원</strong></td>
-						</tr>
+						{#if showPrice}
+							<tr>
+								<th>단가/금액</th>
+								<td>{formatNumber(item?.unit_price)} 원 / <strong>{formatPrice(item?.total_price)} 원</strong></td>
+							</tr>
+						{/if}
 						<tr>
 							<th>비 고</th>
 							<td class="notes">{item?.notes || ''}</td>

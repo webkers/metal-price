@@ -30,17 +30,40 @@
 	} = $props();
 
 	// 상태
-	let step = $state(1); // 1: 템플릿 선택, 2: 생성 중, 3: 결과
+	let step = $state(1); // 1: 템플릿 선택, 2: 생성 중, 3: 결과, 4: 편집
 	let templates = $state([]);
 	let selectedTemplateId = $state("");
 	let isLoading = $state(false);
 	let error = $state("");
 	let generatedContract = $state(null);
 
+	// 기존 계약서 관련 상태
+	let existingContracts = $state([]);
+	let isLoadingExisting = $state(false);
+
+	// 편집 모드 상태
+	let isEditMode = $state(false);
+	let editContent = $state("");
+	let activeTab = $state("edit"); // 'edit' | 'preview'
+	let isSaving = $state(false);
+
 	// 금액 포맷팅
 	function formatCurrency(value) {
 		if (!value && value !== 0) return "0";
 		return new Intl.NumberFormat("ko-KR").format(value);
+	}
+
+	// 날짜 포맷팅
+	function formatDate(dateString) {
+		if (!dateString) return "-";
+		const date = new Date(dateString);
+		return new Intl.DateTimeFormat("ko-KR", {
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+			hour: "2-digit",
+			minute: "2-digit",
+		}).format(date);
 	}
 
 	// 템플릿 목록 로드
@@ -68,6 +91,31 @@
 		}
 	}
 
+	// 기존 계약서 목록 로드
+	async function loadExistingContracts() {
+		if (!bidId) return;
+
+		isLoadingExisting = true;
+		try {
+			const response = await fetch(
+				`/api/elevator-bids/${bidId}/generated-contracts`,
+			);
+			const result = await response.json();
+
+			if (result.success) {
+				existingContracts = result.data || [];
+			} else {
+				console.error("기존 계약서 로드 오류:", result.error);
+				existingContracts = [];
+			}
+		} catch (e) {
+			console.error("기존 계약서 로드 오류:", e);
+			existingContracts = [];
+		} finally {
+			isLoadingExisting = false;
+		}
+	}
+
 	// 모달 열릴 때 초기화
 	$effect(() => {
 		if (show && browser) {
@@ -75,9 +123,95 @@
 			error = "";
 			generatedContract = null;
 			selectedTemplateId = "";
+			isEditMode = false;
+			editContent = "";
+			activeTab = "edit";
 			loadTemplates();
+			loadExistingContracts();
 		}
 	});
+
+	// 기존 계약서 보기
+	async function viewContract(contract) {
+		isLoading = true;
+		error = "";
+
+		try {
+			const response = await fetch(
+				`/api/generated-contracts/${contract.id}`,
+			);
+			const result = await response.json();
+
+			if (result.success) {
+				generatedContract = result.data;
+				isEditMode = false;
+				step = 3;
+			} else {
+				error = result.error || "계약서를 불러올 수 없습니다.";
+			}
+		} catch (e) {
+			console.error("계약서 로드 오류:", e);
+			error = "계약서를 불러오는 중 오류가 발생했습니다.";
+		} finally {
+			isLoading = false;
+		}
+	}
+
+	// 편집 모드 진입
+	function startEdit() {
+		if (!generatedContract?.generated_content) return;
+		editContent = generatedContract.generated_content;
+		isEditMode = true;
+		activeTab = "edit";
+		step = 4;
+	}
+
+	// 편집 취소
+	function cancelEdit() {
+		isEditMode = false;
+		editContent = "";
+		step = 3;
+	}
+
+	// 계약서 저장
+	async function saveContract() {
+		if (!generatedContract?.id || !editContent.trim()) return;
+
+		isSaving = true;
+		error = "";
+
+		try {
+			const response = await fetch(
+				`/api/generated-contracts/${generatedContract.id}`,
+				{
+					method: "PUT",
+					headers: {
+						"Content-Type": "application/json",
+					},
+					body: JSON.stringify({
+						generated_content: editContent,
+					}),
+				},
+			);
+
+			const result = await response.json();
+
+			if (result.success) {
+				generatedContract = result.data;
+				isEditMode = false;
+				step = 3;
+				// 목록 새로고침
+				loadExistingContracts();
+			} else {
+				error = result.error || "계약서 저장에 실패했습니다.";
+			}
+		} catch (e) {
+			console.error("계약서 저장 오류:", e);
+			error = "계약서 저장 중 오류가 발생했습니다.";
+		} finally {
+			isSaving = false;
+		}
+	}
 
 	// 계약서 생성
 	async function generateContract() {
@@ -109,6 +243,8 @@
 				generatedContract = result.data;
 				step = 3;
 				onSuccess?.(result.data);
+				// 목록 새로고침
+				loadExistingContracts();
 			} else {
 				error = result.error || "계약서 생성에 실패했습니다.";
 				step = 1;
@@ -124,16 +260,17 @@
 
 	// PDF 다운로드
 	async function downloadPdf() {
-		if (!generatedContract?.generated_content || !browser) return;
+		const content = isEditMode
+			? editContent
+			: generatedContract?.generated_content;
+		if (!content || !browser) return;
 
 		try {
 			// 동적 import (클라이언트 사이드에서만)
 			const html2pdf = (await import("html2pdf.js")).default;
 
 			// 마크다운을 HTML로 변환
-			const htmlContent = marked.parse(
-				generatedContract.generated_content,
-			);
+			const htmlContent = marked.parse(content);
 
 			// PDF 생성용 컨테이너
 			const element = document.createElement("div");
@@ -158,7 +295,7 @@
 			`;
 
 			// 파일명 생성
-			const filename = `계약서_${generatedContract.company_name}_${new Date().toISOString().split("T")[0]}.pdf`;
+			const filename = `계약서_${generatedContract?.company_name || "계약서"}_${new Date().toISOString().split("T")[0]}.pdf`;
 
 			// PDF 생성 및 다운로드
 			await html2pdf()
@@ -186,18 +323,52 @@
 		}
 	}
 
+	// DOCX 다운로드
+	async function downloadDocx() {
+		const content = isEditMode
+			? editContent
+			: generatedContract?.generated_content;
+		if (!content || !browser) return;
+
+		try {
+			// 동적 import (클라이언트 사이드에서만)
+			const { markdownToDocx, downloadDocxFile } = await import(
+				"$lib/utils/markdownToDocx.js"
+			);
+
+			// 마크다운을 docx Document로 변환
+			const doc = markdownToDocx(content);
+
+			// 파일명 생성
+			const filename = `계약서_${generatedContract?.company_name || "계약서"}_${new Date().toISOString().split("T")[0]}.docx`;
+
+			// 다운로드
+			await downloadDocxFile(doc, filename);
+		} catch (e) {
+			console.error("DOCX 다운로드 오류:", e);
+			error = "DOCX 다운로드 중 오류가 발생했습니다.";
+		}
+	}
+
 	// 모달 닫기
 	function handleClose() {
 		show = false;
 		onClose();
 	}
 
-	// 다시 생성
+	// 다시 생성 (템플릿 선택으로)
 	function regenerate() {
 		step = 1;
 		generatedContract = null;
 		error = "";
+		isEditMode = false;
+		editContent = "";
 	}
+
+	// 현재 업체와 일치하는 계약서만 필터링
+	let filteredContracts = $derived(
+		existingContracts.filter((c) => c.winning_rank === winningCompany?.rank),
+	);
 </script>
 
 {#if show}
@@ -210,8 +381,10 @@
 						계약서 생성 - 템플릿 선택
 					{:else if step === 2}
 						계약서 생성 중...
-					{:else}
-						계약서 생성 완료
+					{:else if step === 3}
+						계약서 미리보기
+					{:else if step === 4}
+						계약서 편집
 					{/if}
 				</h3>
 				<button
@@ -263,7 +436,7 @@
 
 			<!-- Step 1: 템플릿 선택 -->
 			{#if step === 1}
-				<div class="flex-1">
+				<div class="flex-1 overflow-auto">
 					{#if isLoading}
 						<div class="flex items-center justify-center py-8">
 							<span class="loading loading-spinner loading-lg"
@@ -282,29 +455,119 @@
 							</a>
 						</div>
 					{:else}
-						<div class="form-control">
-							<label class="label" for="template-select">
-								<span class="label-text"
-									>계약서 템플릿 선택 *</span
+						<!-- 기존 계약서 목록 -->
+						{#if filteredContracts.length > 0}
+							<div class="mb-6">
+								<h4
+									class="text-sm font-semibold text-gray-700 mb-3"
 								>
-							</label>
-							<select
-								id="template-select"
-								class="select select-bordered w-full"
-								bind:value={selectedTemplateId}
+									기존 생성된 계약서 ({filteredContracts.length}개)
+								</h4>
+								<div
+									class="border rounded-lg divide-y max-h-48 overflow-y-auto"
+								>
+									{#each filteredContracts as contract}
+										<div
+											class="p-3 flex items-center justify-between hover:bg-base-200"
+										>
+											<div class="flex-1 min-w-0">
+												<div
+													class="flex items-center gap-2"
+												>
+													<span
+														class="text-sm font-medium truncate"
+													>
+														{contract.contracts
+															?.title ||
+															"계약서"}
+													</span>
+													<span
+														class="badge badge-sm badge-ghost"
+													>
+														{contract.contracts
+															?.company_name ||
+															"-"}
+													</span>
+												</div>
+												<div
+													class="text-xs text-gray-500 mt-1"
+												>
+													생성:
+													{formatDate(
+														contract.created_at,
+													)}
+													{#if contract.updated_at && contract.updated_at !== contract.created_at}
+														<span class="mx-1"
+															>|</span
+														>
+														수정:
+														{formatDate(
+															contract.updated_at,
+														)}
+													{/if}
+												</div>
+											</div>
+											<div class="flex gap-2">
+												<button
+													class="btn btn-xs btn-ghost"
+													onclick={() =>
+														viewContract(contract)}
+												>
+													보기
+												</button>
+											</div>
+										</div>
+									{/each}
+								</div>
+							</div>
+						{:else if isLoadingExisting}
+							<div class="mb-6">
+								<div
+									class="flex items-center gap-2 text-sm text-gray-500"
+								>
+									<span
+										class="loading loading-spinner loading-xs"
+									></span>
+									기존 계약서 확인 중...
+								</div>
+							</div>
+						{/if}
+
+						<!-- 새 계약서 생성 -->
+						<div
+							class="border-t pt-4 {filteredContracts.length > 0
+								? 'mt-4'
+								: ''}"
+						>
+							<h4
+								class="text-sm font-semibold text-gray-700 mb-3"
 							>
-								{#each templates as template}
-									<option value={template.id}>
-										{template.title} ({template.company_name})
-									</option>
-								{/each}
-							</select>
-							<label class="label">
-								<span class="label-text-alt text-gray-500">
-									선택한 템플릿을 기반으로 AI가 계약서를
-									생성합니다.
-								</span>
-							</label>
+								새 계약서 생성
+							</h4>
+							<div class="form-control">
+								<label class="label" for="template-select">
+									<span class="label-text"
+										>계약서 템플릿 선택 *</span
+									>
+								</label>
+								<select
+									id="template-select"
+									class="select select-bordered w-full"
+									bind:value={selectedTemplateId}
+								>
+									{#each templates as template}
+										<option value={template.id}>
+											{template.title} ({template.company_name})
+										</option>
+									{/each}
+								</select>
+								<label class="label">
+									<span class="label-text-alt text-gray-500">
+										선택한 템플릿을 기반으로 AI가 계약서를
+										생성합니다.
+									</span>
+								</label>
+							</div>
 						</div>
 					{/if}
 				</div>
@@ -318,7 +581,7 @@
 						onclick={generateContract}
 						disabled={!selectedTemplateId || isLoading}
 					>
-						계약서 생성
+						새 계약서 생성
 					</button>
 				</div>
 			{/if}
@@ -340,7 +603,7 @@
 				</div>
 			{/if}
 
-			<!-- Step 3: 결과 -->
+			<!-- Step 3: 결과 (미리보기) -->
 			{#if step === 3 && generatedContract}
 				<div class="flex-1 overflow-hidden flex flex-col">
 					<!-- 미리보기 영역 -->
@@ -357,6 +620,23 @@
 					<button class="btn btn-ghost" onclick={regenerate}>
 						다시 생성
 					</button>
+					<button class="btn btn-outline" onclick={startEdit}>
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							class="h-5 w-5 mr-1"
+							fill="none"
+							viewBox="0 0 24 24"
+							stroke="currentColor"
+						>
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								stroke-width="2"
+								d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+							/>
+						</svg>
+						편집
+					</button>
 					<button class="btn btn-primary" onclick={downloadPdf}>
 						<svg
 							xmlns="http://www.w3.org/2000/svg"
@@ -372,11 +652,113 @@
 								d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
 							/>
 						</svg>
-						PDF 다운로드
+						PDF
+					</button>
+					<button class="btn btn-secondary" onclick={downloadDocx}>
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							class="h-5 w-5 mr-1"
+							fill="none"
+							viewBox="0 0 24 24"
+							stroke="currentColor"
+						>
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								stroke-width="2"
+								d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+							/>
+						</svg>
+						DOCX
 					</button>
 					<button class="btn btn-ghost" onclick={handleClose}
 						>닫기</button
 					>
+				</div>
+			{/if}
+
+			<!-- Step 4: 편집 -->
+			{#if step === 4}
+				<div class="flex-1 overflow-hidden flex flex-col">
+					<!-- 탭 -->
+					<div class="tabs tabs-boxed mb-4">
+						<button
+							class="tab {activeTab === 'edit'
+								? 'tab-active'
+								: ''}"
+							onclick={() => (activeTab = "edit")}
+						>
+							편집
+						</button>
+						<button
+							class="tab {activeTab === 'preview'
+								? 'tab-active'
+								: ''}"
+							onclick={() => (activeTab = "preview")}
+						>
+							미리보기
+						</button>
+					</div>
+
+					<!-- 편집/미리보기 영역 -->
+					{#if activeTab === "edit"}
+						<div class="flex-1 min-h-[60vh]">
+							<textarea
+								bind:value={editContent}
+								class="w-full h-full min-h-[60vh] p-4 border rounded-lg font-mono text-sm resize-y focus:outline-none focus:ring-2 focus:ring-primary"
+								placeholder="마크다운 형식으로 계약서 내용을 편집하세요"
+							></textarea>
+						</div>
+						<p class="text-xs text-gray-500 mt-2 text-right">
+							{editContent.length.toLocaleString()}자
+						</p>
+					{:else}
+						<div
+							class="flex-1 overflow-auto bg-white border rounded-lg p-8 contract-preview"
+						>
+							{@html marked.parse(editContent || "")}
+						</div>
+					{/if}
+				</div>
+
+				<div class="modal-action">
+					<button
+						class="btn btn-ghost"
+						onclick={cancelEdit}
+						disabled={isSaving}
+					>
+						취소
+					</button>
+					<button class="btn btn-outline" onclick={downloadPdf}>
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							class="h-5 w-5 mr-1"
+							fill="none"
+							viewBox="0 0 24 24"
+							stroke="currentColor"
+						>
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								stroke-width="2"
+								d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+							/>
+						</svg>
+						PDF
+					</button>
+					<button
+						class="btn btn-primary"
+						onclick={saveContract}
+						disabled={isSaving || !editContent.trim()}
+					>
+						{#if isSaving}
+							<span class="loading loading-spinner loading-sm"
+							></span>
+							저장 중...
+						{:else}
+							저장
+						{/if}
+					</button>
 				</div>
 			{/if}
 		</div>

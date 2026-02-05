@@ -51,6 +51,8 @@ export async function load({ locals, request }) {
 				notes,
 				transaction_type,
 				status,
+				vehicle_weight_in,
+				vehicle_weight_out,
 				created_at,
 				updated_at
 			`)
