@@ -747,6 +747,11 @@
 							거래처
 						</th>
 						<th
+							class="hidden sm:table-cell px-4 md:px-6 py-3 text-left text-xs font-medium notion-text-secondary uppercase tracking-wider"
+						>
+							차량번호
+						</th>
+						<th
 							class="px-4 md:px-6 py-3 text-right text-xs font-medium notion-text-secondary uppercase tracking-wider"
 						>
 							중량 (kg)
@@ -828,6 +833,11 @@
 								class="hidden sm:table-cell px-4 md:px-6 py-4 whitespace-nowrap text-sm notion-text-tertiary"
 							>
 								{item.vendor_name || "-"}
+							</td>
+							<td
+								class="hidden sm:table-cell px-4 md:px-6 py-4 whitespace-nowrap text-sm notion-text-tertiary"
+							>
+								{item.vehicle_number || "-"}
 							</td>
 							<td
 								class="px-4 md:px-6 py-4 whitespace-nowrap text-sm notion-text-primary text-right font-medium"

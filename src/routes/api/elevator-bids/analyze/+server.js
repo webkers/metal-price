@@ -61,14 +61,6 @@ export async function POST({ request, locals }) {
 			}, { status: 404 });
 		}
 
-		// 진행중 상태만 분석 가능
-		if (currentBid.status !== 'ongoing') {
-			return json({
-				success: false,
-				error: '진행중인 입찰만 분석할 수 있습니다.'
-			}, { status: 400 });
-		}
-
 		// 3. 기존 분석 결과 확인 - force_refresh가 아닌 경우에만
 		if (!force_refresh) {
 			console.log('[AI ANALYZE] 캐시 확인 중... bid_id:', bid_id);

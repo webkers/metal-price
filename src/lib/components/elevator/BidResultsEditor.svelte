@@ -14,6 +14,8 @@
 	 * @property {boolean} [disabled] - 비활성화 여부
 	 * @property {boolean} [canGenerateContract] - 계약서 생성 가능 여부
 	 * @property {(result: BidResult) => void} [onGenerateContract] - 계약서 생성 콜백
+	 * @property {number} [totalQuantity] - 총 대수 (1대당 단가 계산용)
+	 * @property {(result: BidResult) => void} [onRegisterWinningBid] - 낙찰 수거관리 등록 콜백
 	 */
 
 	/** @type {Props} */
@@ -21,7 +23,9 @@
 		results = $bindable([]),
 		disabled = false,
 		canGenerateContract = false,
-		onGenerateContract = () => {}
+		onGenerateContract = () => {},
+		totalQuantity = 0,
+		onRegisterWinningBid
 	} = $props();
 
 	// 항목 추가 (순위 자동 부여)
@@ -128,6 +132,20 @@
 						</div>
 					</div>
 
+					<!-- 1대당 단가 -->
+					<div class="form-control w-40">
+						<label class="label py-1">
+							<span class="label-text text-xs">1대당 단가</span>
+						</label>
+						<div class="flex items-center h-8 px-2 text-right justify-end">
+							{#if totalQuantity > 0 && result.bid_amount > 0}
+								<span class="text-sm font-semibold text-primary">{formatCurrency(Math.round(result.bid_amount / totalQuantity))}원</span>
+							{:else}
+								<span class="text-sm text-gray-400">-</span>
+							{/if}
+						</div>
+					</div>
+
 					<!-- 액션 버튼들 -->
 					<div class="flex items-center gap-1">
 						<!-- 계약서 출력 버튼 -->
@@ -144,6 +162,20 @@
 							</button>
 						{/if}
 
+						<!-- 낙찰 수거관리 등록 버튼 -->
+						{#if onRegisterWinningBid && result.company_name && result.bid_amount > 0}
+							<button
+								type="button"
+								class="btn btn-sm btn-ghost btn-circle text-success"
+								onclick={() => onRegisterWinningBid(result)}
+								title="낙찰 수거관리 등록"
+							>
+								<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+								</svg>
+							</button>
+						{/if}
+
 						<!-- 삭제 버튼 -->
 						{#if !disabled}
 							<button
@@ -156,7 +188,7 @@
 									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
 								</svg>
 							</button>
-						{:else if !canGenerateContract}
+						{:else if !canGenerateContract && !onRegisterWinningBid}
 							<div class="w-10"></div>
 						{/if}
 					</div>

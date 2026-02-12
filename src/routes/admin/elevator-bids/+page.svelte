@@ -36,8 +36,8 @@
 		}
 	}
 
-	// 필터 적용
-	function applyFilters() {
+	// 현재 필터 파라미터 빌드
+	function buildFilterParams() {
 		const params = new URLSearchParams();
 		if (search) params.set('search', search);
 		if (status) params.set('status', status);
@@ -45,7 +45,12 @@
 		if (regionSido) params.set('region', regionSido);
 		if (startDate) params.set('start', startDate);
 		if (endDate) params.set('end', endDate);
+		return params;
+	}
 
+	// 필터 적용 (1페이지로 이동)
+	function applyFilters() {
+		const params = buildFilterParams();
 		goto(`/admin/elevator-bids?${params.toString()}`);
 	}
 
@@ -59,6 +64,26 @@
 		endDate = '';
 		goto('/admin/elevator-bids');
 	}
+
+	// 페이지 이동
+	function goToPage(p) {
+		const params = buildFilterParams();
+		if (p > 1) params.set('page', p.toString());
+		goto(`/admin/elevator-bids?${params.toString()}`);
+	}
+
+	// 페이지 번호 목록 계산
+	let pageNumbers = $derived(() => {
+		const { page: currentPage, totalPages } = data.pagination;
+		if (totalPages <= 7) {
+			return Array.from({ length: totalPages }, (_, i) => i + 1);
+		}
+		const pages = new Set([1, totalPages]);
+		for (let i = Math.max(2, currentPage - 2); i <= Math.min(totalPages - 1, currentPage + 2); i++) {
+			pages.add(i);
+		}
+		return [...pages].sort((a, b) => a - b);
+	});
 
 	// 삭제 확인
 	function confirmDelete(id) {
@@ -85,8 +110,7 @@
 			if (result.type === 'success' || result.data?.success) {
 				toastMessage = '삭제되었습니다.';
 				toastType = 'success';
-				// 페이지 새로고침
-				goto(`/admin/elevator-bids?ts=${Date.now()}`);
+				goToPage(data.pagination.page);
 			} else {
 				toastMessage = result.data?.error || '삭제에 실패했습니다.';
 				toastType = 'error';
@@ -140,11 +164,29 @@
 		return itemsInfo.reduce((sum, item) => sum + (parseInt(item.quantity) || 0), 0);
 	}
 
+	// 1순위 낙찰업체
+	function getFirstBidCompany(bidResults) {
+		if (!bidResults || bidResults.length === 0) return null;
+		const first = bidResults.find((r) => r.rank === 1);
+		return first?.company_name;
+	}
+
 	// 1순위 낙찰금액
 	function getFirstBidAmount(bidResults) {
 		if (!bidResults || bidResults.length === 0) return null;
 		const first = bidResults.find((r) => r.rank === 1);
 		return first?.bid_amount;
+	}
+
+	// AI 예측 대당 금액
+	function getAiPredictedPerUnit(analysis) {
+		if (!analysis) return null;
+		// 배열인 경우
+		if (Array.isArray(analysis)) {
+			return analysis[0]?.predicted_per_unit || null;
+		}
+		// 단일 객체인 경우
+		return analysis.predicted_per_unit || null;
 	}
 
 	// 대당 금액 계산 (1순위 금액 / 총대수)
@@ -299,6 +341,7 @@
 					<th>총대수</th>
 					<th>상태</th>
 					<th>공고문</th>
+					<th>낙찰업체</th>
 					<th>1순위 금액</th>
 					<th>대당 금액</th>
 					<th>관리</th>
@@ -308,29 +351,29 @@
 				{#each data.bids as bid}
 					<tr>
 						<td class="whitespace-nowrap">{formatDate(bid.announcement_date)}</td>
-						<td>
+						<td class="whitespace-nowrap">
 							<a href="/admin/elevator-bids/{bid.id}" class="link link-hover font-medium">
 								{bid.announcement_title}
 							</a>
 						</td>
-						<td class="text-sm">
+						<td class="text-sm whitespace-nowrap">
 							{bid.region_sido} {bid.region_sigungu}
 							{#if bid.region_eupmyeondong}
 								<br /><span class="text-gray-400">{bid.region_eupmyeondong}</span>
 							{/if}
 						</td>
-						<td>
+						<td class="whitespace-nowrap">
 							<span class="badge badge-outline badge-sm">
 								{getSaleTypeLabel(bid.sale_type)}
 							</span>
 						</td>
-						<td class="text-center font-medium">{getTotalQuantity(bid.items_info)}대</td>
-						<td>
+						<td class="text-center font-medium whitespace-nowrap">{getTotalQuantity(bid.items_info)}대</td>
+						<td class="whitespace-nowrap">
 							<span class="badge {getStatusBadgeClass(bid.status)} badge-sm">
 								{getStatusLabel(bid.status)}
 							</span>
 						</td>
-						<td class="text-center">
+						<td class="text-center whitespace-nowrap">
 							{#if bid.announcement_content}
 								<button
 									class="btn btn-xs btn-ghost text-primary"
@@ -345,21 +388,31 @@
 								<span class="text-gray-400">-</span>
 							{/if}
 						</td>
-						<td class="text-right">
+						<td class="whitespace-nowrap">
+							{#if getFirstBidCompany(bid.bid_results)}
+								<span class="font-medium text-sm">{getFirstBidCompany(bid.bid_results)}</span>
+							{:else}
+								<span class="text-gray-400">-</span>
+							{/if}
+						</td>
+						<td class="text-right whitespace-nowrap">
 							{#if getFirstBidAmount(bid.bid_results)}
 								{formatCurrency(getFirstBidAmount(bid.bid_results))}
 							{:else}
 								<span class="text-gray-400">-</span>
 							{/if}
 						</td>
-						<td class="text-right">
+						<td class="text-right whitespace-nowrap">
 							{#if getPricePerUnit(bid.bid_results, bid.items_info)}
 								<span class="font-medium text-primary">{formatCurrency(getPricePerUnit(bid.bid_results, bid.items_info))}</span>
 							{:else}
 								<span class="text-gray-400">-</span>
 							{/if}
+							{#if getAiPredictedPerUnit(bid.analysis)}
+								<div class="text-xs text-gray-400">AI {formatCurrency(Math.round(getAiPredictedPerUnit(bid.analysis)))}</div>
+							{/if}
 						</td>
-						<td>
+						<td class="whitespace-nowrap">
 							<div class="flex gap-1">
 								<a href="/admin/elevator-bids/{bid.id}" class="btn btn-xs btn-ghost">
 									수정
@@ -375,7 +428,7 @@
 					</tr>
 				{:else}
 					<tr>
-						<td colspan="10" class="text-center py-8 text-gray-400">
+						<td colspan="11" class="text-center py-8 text-gray-400">
 							등록된 입찰 기록이 없습니다.
 						</td>
 					</tr>
@@ -383,6 +436,43 @@
 			</tbody>
 		</table>
 	</div>
+
+	<!-- 페이지네이션 -->
+	{#if data.pagination.totalPages > 1}
+		<div class="flex justify-center items-center gap-1 mt-6">
+			<button
+				class="btn btn-sm btn-ghost"
+				disabled={data.pagination.page <= 1}
+				onclick={() => goToPage(data.pagination.page - 1)}
+			>
+				«
+			</button>
+
+			{#each pageNumbers() as p, i}
+				{#if i > 0 && p - pageNumbers()[i - 1] > 1}
+					<span class="px-1 text-gray-400">…</span>
+				{/if}
+				<button
+					class="btn btn-sm {data.pagination.page === p ? 'btn-primary' : 'btn-ghost'}"
+					onclick={() => goToPage(p)}
+				>
+					{p}
+				</button>
+			{/each}
+
+			<button
+				class="btn btn-sm btn-ghost"
+				disabled={data.pagination.page >= data.pagination.totalPages}
+				onclick={() => goToPage(data.pagination.page + 1)}
+			>
+				»
+			</button>
+
+			<span class="text-sm text-gray-500 ml-2">
+				{data.pagination.totalCount}건 중 {(data.pagination.page - 1) * data.pagination.pageSize + 1}-{Math.min(data.pagination.page * data.pagination.pageSize, data.pagination.totalCount)}
+			</span>
+		</div>
+	{/if}
 </div>
 
 <!-- 삭제 확인 모달 -->

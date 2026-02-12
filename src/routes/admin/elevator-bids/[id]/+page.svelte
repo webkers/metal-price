@@ -62,8 +62,8 @@
 	// 낙찰정보 입력 가능 여부
 	let canEditBidResults = $derived(status === 'completed');
 
-	// AI 분석 가능 여부 (진행중 또는 완료 상태일 때)
-	let canAnalyze = $derived(status === 'ongoing' || status === 'completed');
+	// AI 분석 가능 여부
+	let canAnalyze = true;
 
 	// 계약서 생성 가능 여부 (완료 상태이고 낙찰정보가 있을 때)
 	let canGenerateContract = $derived(status === 'completed' && bidResults.length > 0);
@@ -72,6 +72,17 @@
 	function handleGenerateContract(result) {
 		selectedWinningCompany = result;
 		showContractModal = true;
+	}
+
+	// 낙찰 수거관리 등록 핸들러
+	function handleRegisterWinningBid(result) {
+		const params = new URLSearchParams();
+		params.set('title', announcementTitle);
+		params.set('sido', regionSido);
+		if (regionSigungu) params.set('sigungu', regionSigungu);
+		params.set('amount', result.bid_amount.toString());
+		params.set('elevator_bid_id', data.bid.id);
+		goto(`/admin/winning-bids/new?${params.toString()}`);
 	}
 
 	// AI 분석 실행
@@ -418,6 +429,8 @@
 				disabled={!canEditBidResults}
 				canGenerateContract={canGenerateContract}
 				onGenerateContract={handleGenerateContract}
+				onRegisterWinningBid={canEditBidResults ? handleRegisterWinningBid : undefined}
+				{totalQuantity}
 			/>
 			{#if errors.bidResults}
 				<div class="text-error text-sm mt-2">{errors.bidResults}</div>

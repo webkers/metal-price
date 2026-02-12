@@ -1,5 +1,7 @@
 import { redirect, fail } from '@sveltejs/kit';
 
+const PAGE_SIZE = 12;
+
 /** @type {import('./$types').PageServerLoad} */
 export async function load({ locals, url }) {
 	const { supabase, user, profile } = locals;
@@ -16,43 +18,40 @@ export async function load({ locals, url }) {
 	const regionSido = url.searchParams.get('region') || '';
 	const startDate = url.searchParams.get('start') || '';
 	const endDate = url.searchParams.get('end') || '';
+	const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
 
-	// 기본 쿼리
+	// 필터 조건을 공통으로 적용하는 헬퍼
+	function applyFilters(query) {
+		if (search) query = query.ilike('announcement_title', `%${search}%`);
+		if (status) query = query.eq('status', status);
+		if (saleType) query = query.eq('sale_type', saleType);
+		if (regionSido) query = query.eq('region_sido', regionSido);
+		if (startDate) query = query.gte('announcement_date', startDate);
+		if (endDate) query = query.lte('announcement_date', endDate);
+		return query;
+	}
+
+	// 전체 건수 조회 (통계용)
+	let countQuery = supabase
+		.from('elevator_bids')
+		.select('id, status, items_info', { count: 'exact' });
+	countQuery = applyFilters(countQuery);
+	const { data: allBids, count: totalCount } = await countQuery;
+
+	// 페이징 적용된 목록 조회
+	const from = (page - 1) * PAGE_SIZE;
+	const to = from + PAGE_SIZE - 1;
+
 	let query = supabase
 		.from('elevator_bids')
 		.select(`
 			*,
-			bid_results:elevator_bid_results(*)
+			bid_results:elevator_bid_results(*),
+			analysis:elevator_bid_analyses!bid_id(predicted_per_unit)
 		`)
-		.order('announcement_date', { ascending: false });
-
-	// 검색어 필터 (공고명)
-	if (search) {
-		query = query.ilike('announcement_title', `%${search}%`);
-	}
-
-	// 상태 필터
-	if (status) {
-		query = query.eq('status', status);
-	}
-
-	// 구분 필터
-	if (saleType) {
-		query = query.eq('sale_type', saleType);
-	}
-
-	// 지역 필터
-	if (regionSido) {
-		query = query.eq('region_sido', regionSido);
-	}
-
-	// 날짜 범위 필터
-	if (startDate) {
-		query = query.gte('announcement_date', startDate);
-	}
-	if (endDate) {
-		query = query.lte('announcement_date', endDate);
-	}
+		.order('announcement_date', { ascending: false })
+		.range(from, to);
+	query = applyFilters(query);
 
 	const { data: bids, error } = await query;
 
@@ -60,16 +59,27 @@ export async function load({ locals, url }) {
 		console.error('입찰 목록 조회 실패:', error);
 	}
 
-	// 통계 계산
+	// DEBUG: analysis 조인 확인
+	if (bids?.length > 0) {
+		const withAnalysis = bids.filter(b => b.analysis && (Array.isArray(b.analysis) ? b.analysis.length > 0 : b.analysis));
+		console.log(`[DEBUG] 총 ${bids.length}건 중 analysis 있는 건: ${withAnalysis.length}건`);
+		if (withAnalysis.length > 0) {
+			console.log('[DEBUG] analysis 형태:', JSON.stringify(withAnalysis[0].analysis));
+		}
+	}
+
+	// 통계 계산 (필터 적용된 전체 데이터 기준)
 	const stats = {
-		total: bids?.length || 0,
-		ongoing: bids?.filter((b) => b.status === 'ongoing').length || 0,
-		completed: bids?.filter((b) => b.status === 'completed').length || 0,
-		totalQuantity: bids?.reduce((sum, b) => {
+		total: totalCount || 0,
+		ongoing: allBids?.filter((b) => b.status === 'ongoing').length || 0,
+		completed: allBids?.filter((b) => b.status === 'completed').length || 0,
+		totalQuantity: allBids?.reduce((sum, b) => {
 			const itemsInfo = b.items_info || [];
 			return sum + itemsInfo.reduce((s, item) => s + (parseInt(item.quantity) || 0), 0);
 		}, 0) || 0
 	};
+
+	const totalPages = Math.ceil((totalCount || 0) / PAGE_SIZE);
 
 	// 지역 목록 (필터용)
 	const { data: regions } = await supabase
@@ -86,6 +96,12 @@ export async function load({ locals, url }) {
 		},
 		bids: bids || [],
 		stats,
+		pagination: {
+			page,
+			pageSize: PAGE_SIZE,
+			totalCount: totalCount || 0,
+			totalPages
+		},
 		filters: {
 			search,
 			status,
