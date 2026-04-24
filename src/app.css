@@ -229,6 +229,37 @@ body {
     z-index: 999999 !important;
   }
 
+  /* 견적서 인쇄 모드: 모든 요소 숨김 */
+  body.printing-estimate > *:not(script):not(style) {
+    display: none !important;
+  }
+
+  /* 견적서 인쇄 모드: .print-only만 표시 */
+  body.printing-estimate .print-only {
+    display: block !important;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    background: white !important;
+    z-index: 999999 !important;
+  }
+
+  /* SvelteKit 앱 컨테이너 내부의 .print-only도 표시 */
+  body.printing-estimate [data-sveltekit-hydrate] .print-only,
+  body.printing-estimate #svelte .print-only,
+  body.printing-estimate [data-sveltekit] .print-only {
+    display: block !important;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    background: white !important;
+    z-index: 999999 !important;
+  }
+
   /* 일반 인쇄 시 숨길 요소 */
   .no-print {
     display: none !important;

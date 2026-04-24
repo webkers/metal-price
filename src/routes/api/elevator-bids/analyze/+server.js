@@ -146,7 +146,7 @@ export async function POST({ request, locals }) {
 				insights: analysisResult.insights,
 				similar_bids: analysisResult.similar_bids,
 				raw_response: aiResponse.data,
-				model_used: 'gemini-3-pro-preview',
+				model_used: 'gemini-3.1-flash-lite-preview',
 				created_by: user.id
 			}, {
 				onConflict: 'bid_id'
@@ -299,7 +299,7 @@ async function callGeminiAPI(prompt) {
 		console.log('[GEMINI API] Gemini 3 Pro 호출 시작...');
 
 		const response = await ai.models.generateContent({
-			model: 'gemini-3-pro-preview',
+			model: 'gemini-3.1-flash-lite-preview',
 			contents: prompt,
 			config: {
 				thinkingConfig: {

@@ -72,12 +72,28 @@
 		// 2. body에 인쇄 모드 클래스 추가
 		document.body.classList.add('printing-certificate');
 
-		// 3. 인쇄 실행
+		// 3. A4 가로 @page 규칙 동적 주입
+		// (Svelte 스코프 CSS 안의 @page는 신뢰성 있게 적용되지 않으므로
+		//  document.head에 직접 주입하여 전역 규칙으로 동작시킴)
+		const pageStyle = document.createElement('style');
+		pageStyle.id = 'certificate-page-style';
+		pageStyle.textContent = `
+			@media print {
+				@page {
+					size: A4 landscape;
+					margin: 10mm;
+				}
+			}
+		`;
+		document.head.appendChild(pageStyle);
+
+		// 4. 인쇄 실행
 		window.print();
 
-		// 4. 정리: 원래 위치로 복원
+		// 5. 정리: 원래 위치로 복원
 		const cleanup = () => {
 			document.body.classList.remove('printing-certificate');
+			pageStyle.remove();
 			if (originalNextSibling) {
 				originalParent.insertBefore(printContainer, originalNextSibling);
 			} else {
@@ -390,13 +406,10 @@
 	}
 
 	/* ========== 인쇄 스타일 ========== */
+	/* 참고: @page { size: A4 landscape } 규칙은 handlePrint()에서 동적으로
+	   document.head에 주입함. Svelte 컴포넌트 스코프 안의 @page는 신뢰성 있게
+	   적용되지 않기 때문. */
 	@media print {
-		/* 페이지 설정 */
-		@page {
-			size: A4 landscape;
-			margin: 10mm;
-		}
-
 		/* 화면용 모달 숨김 */
 		.screen-only {
 			display: none !important;

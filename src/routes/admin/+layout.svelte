@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte';
 	import { auth, user, profile, isLoading } from '$lib/stores/auth';
 
-	let { data } = $props();
+	let { data, children } = $props();
 
 	const navItems = [
 		{ href: '/admin', label: '대시보드', icon: '📊', description: '전체 현황 보기' },
@@ -21,6 +21,7 @@
 	];
 
 	let currentPath = $derived($page.url.pathname);
+	let isMobileIncomingRoute = $derived(currentPath.startsWith('/admin/incoming-mobile'));
 
 	// 서버에서 받은 데이터 또는 클라이언트 스토어 데이터 사용
 	let userData = $derived(data?.user || $user);
@@ -64,6 +65,7 @@
 
 <div class="flex min-h-screen">
 	<!-- Sidebar -->
+	{#if !isMobileIncomingRoute}
 	<div class="notion-sidebar w-64 p-4">
 		<div class="mb-8">
 			<!-- Company Logo & Brand -->
@@ -145,10 +147,11 @@
 			</div>
 		</div>
 	</div>
+	{/if}
 
 	<!-- Main Content -->
-	<div class="flex-1 p-8 notion-bg-secondary">
-		<slot />
+	<div class="flex-1 {isMobileIncomingRoute ? 'p-0 bg-slate-100' : 'p-8 notion-bg-secondary'}">
+		{@render children()}
 	</div>
 </div>
 

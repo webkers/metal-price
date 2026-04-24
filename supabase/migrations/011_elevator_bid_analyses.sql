@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS public.elevator_bid_analyses (
 
     -- 원본 AI 응답
     raw_response JSONB,
-    model_used TEXT DEFAULT 'gemini-3-pro-preview',
+    model_used TEXT DEFAULT 'gemini-3.1-flash-lite-preview',
 
     -- 메타 정보
     created_at TIMESTAMPTZ DEFAULT NOW(),

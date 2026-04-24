@@ -4,6 +4,7 @@
 	import { onMount } from "svelte";
 	import { goto } from "$app/navigation";
 	import WeightCertificate from "$lib/components/admin/WeightCertificate.svelte";
+	import BatchEstimate from "$lib/components/admin/BatchEstimate.svelte";
 
 	// 서버에서 전달받은 데이터
 	let { data } = $props();
@@ -280,6 +281,51 @@
 			minimumFractionDigits: 2,
 			maximumFractionDigits: 2,
 		}).format(weight || 0);
+	}
+
+	// 체크박스 선택 상태
+	let selectedIds = $state(new Set());
+
+	let allSelected = $derived(
+		filteredItems.length > 0 &&
+			filteredItems.every((item) => selectedIds.has(item.id)),
+	);
+
+	let selectedItems = $derived(
+		filteredItems.filter((item) => selectedIds.has(item.id)),
+	);
+
+	let showBatchEstimate = $state(false);
+
+	function toggleSelectItem(id) {
+		const next = new Set(selectedIds);
+		if (next.has(id)) {
+			next.delete(id);
+		} else {
+			next.add(id);
+		}
+		selectedIds = next;
+	}
+
+	function toggleSelectAll() {
+		if (allSelected) {
+			selectedIds = new Set();
+		} else {
+			selectedIds = new Set(filteredItems.map((item) => item.id));
+		}
+	}
+
+	function clearSelection() {
+		selectedIds = new Set();
+	}
+
+	function openBatchEstimate() {
+		if (selectedItems.length === 0) return;
+		showBatchEstimate = true;
+	}
+
+	function closeBatchEstimate() {
+		showBatchEstimate = false;
 	}
 
 	// 계량확인서 모달 상태
@@ -726,6 +772,15 @@
 			<table class="w-full">
 				<thead class="bg-gray-50 border-b border-gray-100">
 					<tr>
+						<th class="px-2 py-3 text-center w-10">
+							<input
+								type="checkbox"
+								checked={allSelected}
+								onchange={toggleSelectAll}
+								class="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+								aria-label="전체 선택"
+							/>
+						</th>
 						<th
 							class="px-4 md:px-6 py-3 text-left text-xs font-medium notion-text-secondary uppercase tracking-wider"
 						>
@@ -781,6 +836,15 @@
 				<tbody class="bg-white divide-y divide-gray-100">
 					{#each filteredItems as item (item.id)}
 						<tr class="hover:bg-gray-50 transition-colors">
+							<td class="px-2 py-4 text-center">
+								<input
+									type="checkbox"
+									checked={selectedIds.has(item.id)}
+									onchange={() => toggleSelectItem(item.id)}
+									class="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+									aria-label="{item.item_name || '항목'} 선택"
+								/>
+							</td>
 							<td
 								class="px-4 md:px-6 py-4 whitespace-nowrap text-sm notion-text-primary"
 							>
@@ -1207,6 +1271,62 @@
 				{/if}
 			</div>
 		</div>
+	{/if}
+
+	<!-- 선택 항목 액션 바 -->
+	{#if selectedItems.length > 0}
+		<div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 animate-slide-up">
+			<div
+				class="flex items-center gap-4 px-6 py-3 bg-gray-800 text-white rounded-full shadow-xl"
+			>
+				<span class="text-sm font-medium">
+					{selectedItems.length}건 선택됨
+				</span>
+				<button
+					type="button"
+					class="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-full text-sm font-medium transition-colors"
+					onclick={openBatchEstimate}
+				>
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						class="h-4 w-4"
+						viewBox="0 0 20 20"
+						fill="currentColor"
+					>
+						<path
+							fill-rule="evenodd"
+							d="M5 4v3H4a2 2 0 00-2 2v3a2 2 0 002 2h1v2a2 2 0 002 2h6a2 2 0 002-2v-2h1a2 2 0 002-2V9a2 2 0 00-2-2h-1V4a2 2 0 00-2-2H7a2 2 0 00-2 2zm8 0H7v3h6V4zm0 8H7v4h6v-4z"
+							clip-rule="evenodd"
+						/>
+					</svg>
+					견적서 출력
+				</button>
+				<button
+					type="button"
+					class="p-1 hover:bg-gray-700 rounded-full transition-colors"
+					onclick={clearSelection}
+					aria-label="선택 해제"
+				>
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						class="h-4 w-4"
+						viewBox="0 0 20 20"
+						fill="currentColor"
+					>
+						<path
+							fill-rule="evenodd"
+							d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
+							clip-rule="evenodd"
+						/>
+					</svg>
+				</button>
+			</div>
+		</div>
+	{/if}
+
+	<!-- 일괄 견적서 모달 -->
+	{#if showBatchEstimate}
+		<BatchEstimate items={selectedItems} onClose={closeBatchEstimate} />
 	{/if}
 
 	<!-- 계량확인서 모달 -->

@@ -331,19 +331,11 @@
 		if (!content || !browser) return;
 
 		try {
-			// 동적 import (클라이언트 사이드에서만)
-			const { markdownToDocx, downloadDocxFile } = await import(
+			const { downloadContractAsDocx } = await import(
 				"$lib/utils/markdownToDocx.js"
 			);
-
-			// 마크다운을 docx Document로 변환
-			const doc = markdownToDocx(content);
-
-			// 파일명 생성
 			const filename = `계약서_${generatedContract?.company_name || "계약서"}_${new Date().toISOString().split("T")[0]}.docx`;
-
-			// 다운로드
-			await downloadDocxFile(doc, filename);
+			await downloadContractAsDocx(content, filename);
 		} catch (e) {
 			console.error("DOCX 다운로드 오류:", e);
 			error = "DOCX 다운로드 중 오류가 발생했습니다.";

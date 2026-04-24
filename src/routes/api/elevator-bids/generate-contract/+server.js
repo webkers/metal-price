@@ -293,7 +293,7 @@ async function callGeminiAPI(prompt) {
 		console.log('[GEMINI API] 계약서 생성 호출 시작...');
 
 		const response = await ai.models.generateContent({
-			model: 'gemini-3-pro-preview',
+			model: 'gemini-3.1-flash-lite-preview',
 			contents: prompt,
 			config: {
 				thinkingConfig: {
