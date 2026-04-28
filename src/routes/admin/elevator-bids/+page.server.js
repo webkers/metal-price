@@ -21,14 +21,31 @@ export async function load({ locals, url }) {
 	const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
 
 	// 필터 조건을 공통으로 적용하는 헬퍼
-	function applyFilters(query) {
-		if (search) query = query.ilike('announcement_title', `%${search}%`);
+	function applyFilters(query, { dateColumn = 'bid_deadline_date', includeComplexSearch = true } = {}) {
+		if (search) {
+			if (includeComplexSearch) {
+				query = query.ilike('complex_name', `%${search}%`);
+			} else {
+				query = query.ilike('announcement_title', `%${search}%`);
+			}
+		}
 		if (status) query = query.eq('status', status);
 		if (saleType) query = query.eq('sale_type', saleType);
 		if (regionSido) query = query.eq('region_sido', regionSido);
-		if (startDate) query = query.gte('announcement_date', startDate);
-		if (endDate) query = query.lte('announcement_date', endDate);
+		if (startDate) query = query.gte(dateColumn, startDate);
+		if (endDate) query = query.lte(dateColumn, endDate);
 		return query;
+	}
+
+	function isOptionalElevatorBidColumnMissing(error) {
+		const message = [
+			error?.code,
+			error?.message,
+			error?.details,
+			error?.hint
+		].filter(Boolean).join(' ');
+
+		return message.includes('bid_deadline_date') || message.includes('complex_name');
 	}
 
 	// 전체 건수 조회 (통계용)
@@ -36,24 +53,61 @@ export async function load({ locals, url }) {
 		.from('elevator_bids')
 		.select('id, status, items_info', { count: 'exact' });
 	countQuery = applyFilters(countQuery);
-	const { data: allBids, count: totalCount } = await countQuery;
+	let { data: allBids, count: totalCount, error: countError } = await countQuery;
+
+	if (countError && isOptionalElevatorBidColumnMissing(countError)) {
+		console.warn('입찰 옵션 컬럼이 아직 DB에 적용되지 않아 기본 컬럼 기준으로 통계 필터를 재시도합니다.');
+		countQuery = supabase
+			.from('elevator_bids')
+			.select('id, status, items_info', { count: 'exact' });
+		({ data: allBids, count: totalCount, error: countError } = await applyFilters(countQuery, {
+			dateColumn: 'announcement_date',
+			includeComplexSearch: false
+		}));
+	}
+
+	if (countError) {
+		console.error('입찰 통계 조회 실패:', countError);
+	}
 
 	// 페이징 적용된 목록 조회
 	const from = (page - 1) * PAGE_SIZE;
 	const to = from + PAGE_SIZE - 1;
 
-	let query = supabase
-		.from('elevator_bids')
-		.select(`
-			*,
-			bid_results:elevator_bid_results(*),
-			analysis:elevator_bid_analyses!bid_id(predicted_per_unit)
-		`)
-		.order('announcement_date', { ascending: false })
-		.range(from, to);
-	query = applyFilters(query);
+	function buildListQuery({ useDeadlineDate = true, includeComplexSearch = true } = {}) {
+		let query = supabase
+			.from('elevator_bids')
+			.select(`
+				*,
+				bid_results:elevator_bid_results(*),
+				analysis:elevator_bid_analyses!bid_id(predicted_per_unit)
+			`);
 
-	const { data: bids, error } = await query;
+		if (useDeadlineDate) {
+			query = query.order('bid_deadline_date', { ascending: false });
+		}
+
+		query = query
+			.order('announcement_date', { ascending: false })
+			.range(from, to);
+
+		return applyFilters(query, {
+			dateColumn: useDeadlineDate ? 'bid_deadline_date' : 'announcement_date',
+			includeComplexSearch
+		});
+	}
+
+	let query = buildListQuery();
+
+	let { data: bids, error } = await query;
+
+	if (error && isOptionalElevatorBidColumnMissing(error)) {
+		console.warn('입찰 옵션 컬럼이 아직 DB에 적용되지 않아 기본 컬럼 기준으로 목록 조회를 재시도합니다.');
+		({ data: bids, error } = await buildListQuery({
+			useDeadlineDate: false,
+			includeComplexSearch: false
+		}));
+	}
 
 	if (error) {
 		console.error('입찰 목록 조회 실패:', error);

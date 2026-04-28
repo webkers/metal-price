@@ -27,6 +27,7 @@
 		"@supabase/supabase-js": "^2.57.4",
 		"@sveltejs/adapter-vercel": "^5.10.2",
 		"@tailwindcss/vite": "^4.1.13",
+		"cheerio": "^1.2.0",
 		"daisyui": "^5.1.12",
 		"html-to-docx": "^1.8.0",
 		"html2pdf.js": "^0.14.0",
@@ -35,6 +36,7 @@
 		"pdf-parse": "^2.4.5",
 		"playwright": "^1.55.0",
 		"tailwindcss": "^4.1.13",
+		"xlsx": "^0.18.5",
 		"zod": "^4.1.8"
 	}
 }

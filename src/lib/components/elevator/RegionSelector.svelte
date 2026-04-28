@@ -28,6 +28,8 @@
 	let loadingSido = $state(false);
 	let loadingSigungu = $state(false);
 	let loadingEupmyeondong = $state(false);
+	let loadedSigunguFor = $state('');
+	let loadedEupmyeondongFor = $state('');
 
 	// 시도 목록 로드
 	async function loadSidoList() {
@@ -118,6 +120,32 @@
 			});
 		}
 	});
+
+	$effect(() => {
+		const selectedSido = sido;
+		if (!selectedSido) {
+			loadedSigunguFor = '';
+			sigunguList = [];
+			return;
+		}
+		if (selectedSido !== loadedSigunguFor) {
+			loadedSigunguFor = selectedSido;
+			loadSigunguList(selectedSido);
+		}
+	});
+
+	$effect(() => {
+		const key = `${sido}|${sigungu}`;
+		if (!sido || !sigungu) {
+			loadedEupmyeondongFor = '';
+			eupmyeondongList = [];
+			return;
+		}
+		if (key !== loadedEupmyeondongFor) {
+			loadedEupmyeondongFor = key;
+			loadEupmyeondongList(sido, sigungu);
+		}
+	});
 </script>
 
 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -135,7 +163,7 @@
 			required={required}
 		>
 			<option value="">시/도 선택</option>
-			{#each sidoList as item}
+			{#each sidoList as item (item)}
 				<option value={item}>{item}</option>
 			{/each}
 		</select>
@@ -158,7 +186,7 @@
 			required={required}
 		>
 			<option value="">시/군/구 선택</option>
-			{#each sigunguList as item}
+			{#each sigunguList as item (item)}
 				<option value={item}>{item}</option>
 			{/each}
 		</select>
@@ -179,7 +207,7 @@
 			disabled={disabled || !sigungu || eupmyeondongList.length === 0}
 		>
 			<option value="">읍/면/동 선택 (선택사항)</option>
-			{#each eupmyeondongList as item}
+			{#each eupmyeondongList as item (item)}
 				<option value={item}>{item}</option>
 			{/each}
 		</select>

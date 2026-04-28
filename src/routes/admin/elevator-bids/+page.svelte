@@ -1,6 +1,5 @@
 <script>
-	import { goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { goto, invalidateAll } from '$app/navigation';
 	import AnnouncementContentModal from '$lib/components/elevator/AnnouncementContentModal.svelte';
 
 	let { data } = $props();
@@ -25,15 +24,124 @@
 	// 공고문 내용 모달
 	let showAnnouncementModal = $state(false);
 	let announcementModalContent = $state('');
+	let announcementModalContentHtml = $state('');
 	let announcementModalTitle = $state('');
 
-	// 공고문 내용 보기
+	// 관리 메뉴
+	let actionMenu = $state(null);
+
+	// 테이블 상/하단 가로 스크롤 동기화
+	let topScrollEl = $state(null);
+	let tableScrollEl = $state(null);
+	let tableEl = $state(null);
+	let tableScrollWidth = $state(1);
+	let isSyncingScroll = false;
+	let deletedBidIds = $state([]);
+
+	let deletedBids = $derived.by(() => {
+		if (deletedBidIds.length === 0) return [];
+		return (data.bids || []).filter((bid) => deletedBidIds.includes(bid.id));
+	});
+
+	let bids = $derived.by(() => {
+		if (deletedBidIds.length === 0) return data.bids || [];
+		return (data.bids || []).filter((bid) => !deletedBidIds.includes(bid.id));
+	});
+
+	let stats = $derived.by(() => {
+		const currentStats = data.stats || {};
+		const deletedQuantity = deletedBids.reduce((sum, bid) => sum + getTotalQuantity(bid.items_info), 0);
+		const deletedOngoing = deletedBids.filter((bid) => bid.status === 'ongoing').length;
+		const deletedCompleted = deletedBids.filter((bid) => bid.status === 'completed').length;
+
+		return {
+			...currentStats,
+			total: Math.max((currentStats.total || 0) - deletedBids.length, 0),
+			ongoing: Math.max((currentStats.ongoing || 0) - deletedOngoing, 0),
+			completed: Math.max((currentStats.completed || 0) - deletedCompleted, 0),
+			totalQuantity: Math.max((currentStats.totalQuantity || 0) - deletedQuantity, 0)
+		};
+	});
+
+	let pagination = $derived.by(() => {
+		const currentPagination = data.pagination || {};
+		const totalCount = Math.max((currentPagination.totalCount || 0) - deletedBids.length, 0);
+		const pageSize = currentPagination.pageSize || 12;
+
+		return {
+			...currentPagination,
+			totalCount,
+			totalPages: Math.ceil(totalCount / pageSize)
+		};
+	});
+
+	let regions = $derived(data.regions || []);
+
+	function updateTableScrollWidth() {
+		tableScrollWidth = Math.max(tableEl?.scrollWidth || tableScrollEl?.scrollWidth || 1, 1);
+	}
+
+	function syncHorizontalScroll(source, target) {
+		if (!source || !target || isSyncingScroll) return;
+
+		isSyncingScroll = true;
+		target.scrollLeft = source.scrollLeft;
+		requestAnimationFrame(() => {
+			isSyncingScroll = false;
+		});
+	}
+
+	$effect(() => {
+		if (!tableEl) return;
+
+		updateTableScrollWidth();
+		const resizeObserver = new ResizeObserver(updateTableScrollWidth);
+		resizeObserver.observe(tableEl);
+
+		return () => resizeObserver.disconnect();
+	});
+
+	function openActionMenu(event, bid) {
+		const rect = event.currentTarget.getBoundingClientRect();
+		const menuWidth = 176;
+		const menuHeight = 144;
+		const margin = 8;
+		const left = Math.min(
+			window.innerWidth - menuWidth - margin,
+			Math.max(margin, rect.right - menuWidth)
+		);
+		const top = Math.min(
+			window.innerHeight - menuHeight - margin,
+			rect.bottom + 6
+		);
+
+		actionMenu = { bid, left, top };
+	}
+
+	function closeActionMenu() {
+		actionMenu = null;
+	}
+
 	function showAnnouncement(bid) {
-		if (bid.announcement_content) {
-			announcementModalContent = bid.announcement_content;
-			announcementModalTitle = `공고문 - ${bid.announcement_title}`;
-			showAnnouncementModal = true;
-		}
+		if (!bid?.announcement_content) return;
+
+		announcementModalContent = bid.announcement_content;
+		announcementModalContentHtml = bid.announcement_content_html || '';
+		announcementModalTitle = `공고문 - ${bid.complex_name || bid.announcement_title}`;
+		showAnnouncementModal = true;
+		closeActionMenu();
+	}
+
+	function goToEdit(bid) {
+		if (!bid?.id) return;
+		closeActionMenu();
+		goto(`/admin/elevator-bids/${bid.id}`);
+	}
+
+	function confirmDeleteFromMenu(bid) {
+		if (!bid?.id) return;
+		closeActionMenu();
+		confirmDelete(bid.id);
 	}
 
 	// 현재 필터 파라미터 빌드
@@ -51,7 +159,7 @@
 	// 필터 적용 (1페이지로 이동)
 	function applyFilters() {
 		const params = buildFilterParams();
-		goto(`/admin/elevator-bids?${params.toString()}`);
+		goto(`/admin/elevator-bids?${params.toString()}`, { invalidateAll: true });
 	}
 
 	// 필터 초기화
@@ -62,27 +170,29 @@
 		regionSido = '';
 		startDate = '';
 		endDate = '';
-		goto('/admin/elevator-bids');
+		goto('/admin/elevator-bids', { invalidateAll: true });
 	}
 
 	// 페이지 이동
 	function goToPage(p) {
 		const params = buildFilterParams();
 		if (p > 1) params.set('page', p.toString());
-		goto(`/admin/elevator-bids?${params.toString()}`);
+		return goto(`/admin/elevator-bids?${params.toString()}`, { invalidateAll: true });
 	}
 
 	// 페이지 번호 목록 계산
-	let pageNumbers = $derived(() => {
-		const { page: currentPage, totalPages } = data.pagination;
+	let pageNumbers = $derived.by(() => {
+		const { page: currentPage, totalPages } = pagination;
 		if (totalPages <= 7) {
 			return Array.from({ length: totalPages }, (_, i) => i + 1);
 		}
-		const pages = new Set([1, totalPages]);
+		const pages = [1, totalPages];
 		for (let i = Math.max(2, currentPage - 2); i <= Math.min(totalPages - 1, currentPage + 2); i++) {
-			pages.add(i);
+			if (!pages.includes(i)) {
+				pages.push(i);
+			}
 		}
-		return [...pages].sort((a, b) => a - b);
+		return pages.sort((a, b) => a - b);
 	});
 
 	// 삭제 확인
@@ -108,9 +218,16 @@
 			const result = await response.json();
 
 			if (result.type === 'success' || result.data?.success) {
+				const shouldMoveToPreviousPage = bids.length <= 1 && (pagination.page || 1) > 1;
+				deletedBidIds = [...deletedBidIds, deleteTargetId];
+
 				toastMessage = '삭제되었습니다.';
 				toastType = 'success';
-				goToPage(data.pagination.page);
+				if (shouldMoveToPreviousPage) {
+					await goToPage((pagination.page || 1) - 1);
+				} else {
+					await invalidateAll();
+				}
 			} else {
 				toastMessage = result.data?.error || '삭제에 실패했습니다.';
 				toastType = 'error';
@@ -139,11 +256,6 @@
 	// 상태 배지 클래스
 	function getStatusBadgeClass(s) {
 		return s === 'completed' ? 'badge-success' : 'badge-warning';
-	}
-
-	// 구분 라벨
-	function getSaleTypeLabel(t) {
-		return t === 'full' ? '전체매각' : '부분매각';
 	}
 
 	// 날짜 포맷팅
@@ -221,22 +333,22 @@
 	<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
 		<div class="stat bg-base-100 rounded-lg shadow">
 			<div class="stat-title">전체</div>
-			<div class="stat-value text-primary">{data.stats.total}</div>
+			<div class="stat-value text-primary">{stats.total}</div>
 			<div class="stat-desc">건</div>
 		</div>
 		<div class="stat bg-base-100 rounded-lg shadow">
 			<div class="stat-title">진행중</div>
-			<div class="stat-value text-warning">{data.stats.ongoing}</div>
+			<div class="stat-value text-warning">{stats.ongoing}</div>
 			<div class="stat-desc">건</div>
 		</div>
 		<div class="stat bg-base-100 rounded-lg shadow">
 			<div class="stat-title">완료</div>
-			<div class="stat-value text-success">{data.stats.completed}</div>
+			<div class="stat-value text-success">{stats.completed}</div>
 			<div class="stat-desc">건</div>
 		</div>
 		<div class="stat bg-base-100 rounded-lg shadow">
 			<div class="stat-title">총 대수</div>
-			<div class="stat-value">{data.stats.totalQuantity}</div>
+			<div class="stat-value">{stats.totalQuantity}</div>
 			<div class="stat-desc">대</div>
 		</div>
 	</div>
@@ -247,7 +359,7 @@
 			<!-- 검색어 -->
 			<div class="form-control">
 				<label class="label" for="search">
-					<span class="label-text">공고명 검색</span>
+					<span class="label-text">단지명 검색</span>
 				</label>
 				<input
 					id="search"
@@ -290,7 +402,7 @@
 				</label>
 				<select id="region" class="select select-bordered select-sm" bind:value={regionSido}>
 					<option value="">전체</option>
-					{#each data.regions as region}
+					{#each regions as region (region)}
 						<option value={region}>{region}</option>
 					{/each}
 				</select>
@@ -299,7 +411,7 @@
 			<!-- 시작일 -->
 			<div class="form-control">
 				<label class="label" for="startDate">
-					<span class="label-text">시작일</span>
+					<span class="label-text">마감 시작일</span>
 				</label>
 				<input
 					id="startDate"
@@ -312,7 +424,7 @@
 			<!-- 종료일 -->
 			<div class="form-control">
 				<label class="label" for="endDate">
-					<span class="label-text">종료일</span>
+					<span class="label-text">마감 종료일</span>
 				</label>
 				<input
 					id="endDate"
@@ -330,130 +442,125 @@
 	</div>
 
 	<!-- 목록 테이블 -->
-	<div class="bg-base-100 rounded-lg shadow overflow-x-auto">
-		<table class="table table-zebra">
-			<thead>
-				<tr>
-					<th>공고일</th>
-					<th>공고명</th>
-					<th>지역</th>
-					<th>구분</th>
-					<th>총대수</th>
-					<th>상태</th>
-					<th>공고문</th>
-					<th>낙찰업체</th>
-					<th>1순위 금액</th>
-					<th>대당 금액</th>
-					<th>관리</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each data.bids as bid}
+	<div class="bg-base-100 rounded-lg shadow">
+		<div
+			class="overflow-x-auto overflow-y-hidden border-b border-base-200"
+			bind:this={topScrollEl}
+			onscroll={() => syncHorizontalScroll(topScrollEl, tableScrollEl)}
+		>
+			<div class="h-4" style={`width: ${tableScrollWidth}px;`}></div>
+		</div>
+		<div
+			class="overflow-x-auto"
+			bind:this={tableScrollEl}
+			onscroll={() => syncHorizontalScroll(tableScrollEl, topScrollEl)}
+		>
+			<table class="table table-zebra" bind:this={tableEl}>
+				<thead>
 					<tr>
-						<td class="whitespace-nowrap">{formatDate(bid.announcement_date)}</td>
-						<td class="whitespace-nowrap">
-							<a href="/admin/elevator-bids/{bid.id}" class="link link-hover font-medium">
-								{bid.announcement_title}
-							</a>
-						</td>
-						<td class="text-sm whitespace-nowrap">
-							{bid.region_sido} {bid.region_sigungu}
-							{#if bid.region_eupmyeondong}
-								<br /><span class="text-gray-400">{bid.region_eupmyeondong}</span>
-							{/if}
-						</td>
-						<td class="whitespace-nowrap">
-							<span class="badge badge-outline badge-sm">
-								{getSaleTypeLabel(bid.sale_type)}
-							</span>
-						</td>
-						<td class="text-center font-medium whitespace-nowrap">{getTotalQuantity(bid.items_info)}대</td>
-						<td class="whitespace-nowrap">
-							<span class="badge {getStatusBadgeClass(bid.status)} badge-sm">
-								{getStatusLabel(bid.status)}
-							</span>
-						</td>
-						<td class="text-center whitespace-nowrap">
-							{#if bid.announcement_content}
+						<th>공고일</th>
+						<th>마감일</th>
+						<th>단지명</th>
+						<th>지역</th>
+						<th>총대수</th>
+						<th>상태</th>
+						<th>낙찰업체</th>
+						<th>1순위 금액</th>
+						<th>대당 금액</th>
+						<th>관리</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each bids as bid (bid.id)}
+						<tr>
+							<td class="whitespace-nowrap">{formatDate(bid.announcement_date)}</td>
+							<td class="whitespace-nowrap font-medium">{formatDate(bid.bid_deadline_date || bid.announcement_date)}</td>
+							<td class="whitespace-nowrap">
+								<a href="/admin/elevator-bids/{bid.id}" class="link link-hover font-medium">
+									{bid.complex_name || bid.announcement_title || '-'}
+								</a>
+							</td>
+							<td class="text-sm whitespace-nowrap">
+								{bid.region_sido} {bid.region_sigungu}
+								{#if bid.region_eupmyeondong}
+									<br /><span class="text-gray-400">{bid.region_eupmyeondong}</span>
+								{/if}
+							</td>
+							<td class="text-center font-medium whitespace-nowrap">{getTotalQuantity(bid.items_info)}대</td>
+							<td class="whitespace-nowrap">
+								<span class="badge {getStatusBadgeClass(bid.status)} badge-sm">
+									{getStatusLabel(bid.status)}
+								</span>
+							</td>
+							<td class="whitespace-nowrap">
+								{#if getFirstBidCompany(bid.bid_results)}
+									<span class="font-medium text-sm">{getFirstBidCompany(bid.bid_results)}</span>
+								{:else}
+									<span class="text-gray-400">-</span>
+								{/if}
+							</td>
+							<td class="text-right whitespace-nowrap">
+								{#if getFirstBidAmount(bid.bid_results)}
+									{formatCurrency(getFirstBidAmount(bid.bid_results))}
+								{:else}
+									<span class="text-gray-400">-</span>
+								{/if}
+							</td>
+							<td class="text-right whitespace-nowrap">
+								{#if getPricePerUnit(bid.bid_results, bid.items_info)}
+									<span class="font-medium text-primary">{formatCurrency(getPricePerUnit(bid.bid_results, bid.items_info))}</span>
+								{:else}
+									<span class="text-gray-400">-</span>
+								{/if}
+								{#if getAiPredictedPerUnit(bid.analysis)}
+									<div class="text-xs text-gray-400">AI {formatCurrency(Math.round(getAiPredictedPerUnit(bid.analysis)))}</div>
+								{/if}
+							</td>
+							<td class="whitespace-nowrap">
 								<button
-									class="btn btn-xs btn-ghost text-primary"
-									onclick={() => showAnnouncement(bid)}
-									title="공고문 내용 보기"
+									type="button"
+									class="btn btn-xs btn-ghost btn-square"
+									onclick={(event) => openActionMenu(event, bid)}
+									aria-haspopup="menu"
+									aria-expanded={actionMenu?.bid?.id === bid.id}
+									title="관리 메뉴"
 								>
+									<span class="sr-only">관리 메뉴 열기</span>
 									<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 12h.01M12 12h.01M18 12h.01" />
 									</svg>
 								</button>
-							{:else}
-								<span class="text-gray-400">-</span>
-							{/if}
-						</td>
-						<td class="whitespace-nowrap">
-							{#if getFirstBidCompany(bid.bid_results)}
-								<span class="font-medium text-sm">{getFirstBidCompany(bid.bid_results)}</span>
-							{:else}
-								<span class="text-gray-400">-</span>
-							{/if}
-						</td>
-						<td class="text-right whitespace-nowrap">
-							{#if getFirstBidAmount(bid.bid_results)}
-								{formatCurrency(getFirstBidAmount(bid.bid_results))}
-							{:else}
-								<span class="text-gray-400">-</span>
-							{/if}
-						</td>
-						<td class="text-right whitespace-nowrap">
-							{#if getPricePerUnit(bid.bid_results, bid.items_info)}
-								<span class="font-medium text-primary">{formatCurrency(getPricePerUnit(bid.bid_results, bid.items_info))}</span>
-							{:else}
-								<span class="text-gray-400">-</span>
-							{/if}
-							{#if getAiPredictedPerUnit(bid.analysis)}
-								<div class="text-xs text-gray-400">AI {formatCurrency(Math.round(getAiPredictedPerUnit(bid.analysis)))}</div>
-							{/if}
-						</td>
-						<td class="whitespace-nowrap">
-							<div class="flex gap-1">
-								<a href="/admin/elevator-bids/{bid.id}" class="btn btn-xs btn-ghost">
-									수정
-								</a>
-								<button
-									class="btn btn-xs btn-ghost text-error"
-									onclick={() => confirmDelete(bid.id)}
-								>
-									삭제
-								</button>
-							</div>
-						</td>
-					</tr>
-				{:else}
-					<tr>
-						<td colspan="11" class="text-center py-8 text-gray-400">
-							등록된 입찰 기록이 없습니다.
-						</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
+							</td>
+						</tr>
+					{:else}
+						<tr>
+							<td colspan="10" class="text-center py-8 text-gray-400">
+								등록된 입찰 기록이 없습니다.
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
 	</div>
 
 	<!-- 페이지네이션 -->
-	{#if data.pagination.totalPages > 1}
+	{#if pagination.totalPages > 1}
 		<div class="flex justify-center items-center gap-1 mt-6">
 			<button
 				class="btn btn-sm btn-ghost"
-				disabled={data.pagination.page <= 1}
-				onclick={() => goToPage(data.pagination.page - 1)}
+				disabled={pagination.page <= 1}
+				onclick={() => goToPage(pagination.page - 1)}
 			>
 				«
 			</button>
 
-			{#each pageNumbers() as p, i}
-				{#if i > 0 && p - pageNumbers()[i - 1] > 1}
+			{#each pageNumbers as p, i (p)}
+				{#if i > 0 && p - pageNumbers[i - 1] > 1}
 					<span class="px-1 text-gray-400">…</span>
 				{/if}
 				<button
-					class="btn btn-sm {data.pagination.page === p ? 'btn-primary' : 'btn-ghost'}"
+					class="btn btn-sm {pagination.page === p ? 'btn-primary' : 'btn-ghost'}"
 					onclick={() => goToPage(p)}
 				>
 					{p}
@@ -462,18 +569,67 @@
 
 			<button
 				class="btn btn-sm btn-ghost"
-				disabled={data.pagination.page >= data.pagination.totalPages}
-				onclick={() => goToPage(data.pagination.page + 1)}
+				disabled={pagination.page >= pagination.totalPages}
+				onclick={() => goToPage(pagination.page + 1)}
 			>
 				»
 			</button>
 
 			<span class="text-sm text-gray-500 ml-2">
-				{data.pagination.totalCount}건 중 {(data.pagination.page - 1) * data.pagination.pageSize + 1}-{Math.min(data.pagination.page * data.pagination.pageSize, data.pagination.totalCount)}
+				{pagination.totalCount}건 중 {(pagination.page - 1) * pagination.pageSize + 1}-{Math.min(pagination.page * pagination.pageSize, pagination.totalCount)}
 			</span>
 		</div>
 	{/if}
 </div>
+
+{#if actionMenu}
+	<button
+		type="button"
+		class="fixed inset-0 z-40 cursor-default bg-transparent"
+		onclick={closeActionMenu}
+		aria-label="관리 메뉴 닫기"
+	></button>
+	<div
+		class="fixed z-50 w-44 rounded-lg border border-base-300 bg-base-100 p-1 shadow-lg"
+		style={`top: ${actionMenu.top}px; left: ${actionMenu.left}px;`}
+		role="menu"
+	>
+		<button
+			type="button"
+			class="btn btn-ghost btn-sm w-full justify-start"
+			onclick={() => showAnnouncement(actionMenu.bid)}
+			disabled={!actionMenu.bid.announcement_content}
+			role="menuitem"
+		>
+			<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+			</svg>
+			공고문
+		</button>
+		<button
+			type="button"
+			class="btn btn-ghost btn-sm w-full justify-start"
+			onclick={() => goToEdit(actionMenu.bid)}
+			role="menuitem"
+		>
+			<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+			</svg>
+			수정
+		</button>
+		<button
+			type="button"
+			class="btn btn-ghost btn-sm w-full justify-start text-error hover:bg-error/10"
+			onclick={() => confirmDeleteFromMenu(actionMenu.bid)}
+			role="menuitem"
+		>
+			<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7h6m2 0H7m3 0V5a2 2 0 012-2h0a2 2 0 012 2v2" />
+			</svg>
+			삭제
+		</button>
+	</div>
+{/if}
 
 <!-- 삭제 확인 모달 -->
 {#if showDeleteModal}
@@ -493,7 +649,7 @@
 				</button>
 			</div>
 		</div>
-		<div class="modal-backdrop" onclick={() => (showDeleteModal = false)}></div>
+		<button type="button" class="modal-backdrop" onclick={() => (showDeleteModal = false)} aria-label="삭제 확인 닫기"></button>
 	</div>
 {/if}
 
@@ -506,9 +662,9 @@
 	</div>
 {/if}
 
-<!-- 공고문 내용 모달 -->
 <AnnouncementContentModal
 	bind:show={showAnnouncementModal}
 	content={announcementModalContent}
+	contentHtml={announcementModalContentHtml}
 	title={announcementModalTitle}
 />

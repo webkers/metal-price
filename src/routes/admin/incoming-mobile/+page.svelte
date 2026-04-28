@@ -1,6 +1,9 @@
 <script>
+	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
+	import { compressImage } from '$lib/utils/imageCompress.js';
+	import { sanitizeItemName } from '$lib/validation/itemName.js';
 
 	let { data } = $props();
 
@@ -23,6 +26,8 @@
 	let cameraInput = $state(null);
 	let galleryInput = $state(null);
 	let previewUrl = $state('');
+	let registerAsItem = $state(false);
+	let isRegisteringItem = $state(false);
 
 	const today = formatDate(new Date());
 
@@ -44,8 +49,10 @@
 		ai_analysis_id: '',
 		analysis: null,
 		price_recommendations: [],
+		matched_items: [],
 		similar_records: [],
-		photo_preview: ''
+		photo_preview: '',
+		photo_file: null
 	});
 
 	let draft = $state(emptyDraft());
@@ -54,6 +61,11 @@
 	let deductionWeight = $derived(toNumber(draft.deduction_kg) || 0);
 	let netWeight = $derived(Math.max(grossWeight - deductionWeight, 0));
 	let totalAmount = $derived(netWeight * (toNumber(draft.unit_price) || 0));
+	let trimmedDraftItemName = $derived((draft.item_name || '').trim());
+	let sanitizedDraftItemName = $derived(sanitizeItemName(draft.item_name));
+	let itemNameWillBeAdjusted = $derived(
+		registerAsItem && trimmedDraftItemName.length > 0 && sanitizedDraftItemName !== trimmedDraftItemName
+	);
 	let draftStatus = $derived(
 		draft.item_name?.trim().length >= 2 && grossWeight > 0 && toNumber(draft.unit_price) !== null
 			? 'completed'
@@ -89,8 +101,15 @@
 		endDate = data.range?.end || '';
 	});
 
+	$effect(() => {
+		if (registerAsItem && draft.item_id) {
+			draft.item_id = '';
+		}
+	});
+
 	function openCreate(transactionType = null) {
 		clearPreview();
+		registerAsItem = false;
 		draft = emptyDraft();
 		draft.transaction_type = transactionType || (typeFilter === 'outgoing' ? 'outgoing' : 'incoming');
 		sheetOpen = true;
@@ -99,6 +118,7 @@
 
 	function openEdit(record) {
 		clearPreview();
+		registerAsItem = false;
 		draft = {
 			id: record.id,
 			transaction_type: record.transaction_type === 'outgoing' ? 'outgoing' : 'incoming',
@@ -117,8 +137,10 @@
 			ai_analysis_id: '',
 			analysis: null,
 			price_recommendations: [],
+			matched_items: [],
 			similar_records: [],
-			photo_preview: ''
+			photo_preview: '',
+			photo_file: null
 		};
 		sheetOpen = true;
 		message = '';
@@ -127,6 +149,7 @@
 	function closeSheet() {
 		sheetOpen = false;
 		clearPreview();
+		registerAsItem = false;
 		draft = emptyDraft();
 	}
 
@@ -157,8 +180,10 @@
 		input.value = '';
 
 		clearPreview();
+		registerAsItem = false;
 		previewUrl = URL.createObjectURL(file);
 		draft.photo_preview = previewUrl;
+		draft.photo_file = file;
 		await analyzePhoto(file);
 	}
 
@@ -186,6 +211,7 @@
 			draft.analysis = analysis;
 			draft.ai_analysis_id = payload.analysis_id || '';
 			draft.price_recommendations = payload.price_recommendations || [];
+			draft.matched_items = payload.matched_items || [];
 			draft.similar_records = payload.similar_records || [];
 			draft.item_id = '';
 
@@ -248,7 +274,13 @@
 		draft.unit_price = recommendation.unit_price;
 	}
 
-	function handleFormEnhance() {
+	function handleFormEnhance({ formData, cancel, submitter, formElement }) {
+		if (registerAsItem && draft.photo_file && !isRegisteringItem) {
+			cancel();
+			registerNewItemThenSubmit({ submitter, formElement });
+			return;
+		}
+
 		isSaving = true;
 		setMessage('', 'info');
 
@@ -271,6 +303,71 @@
 
 			await update();
 		};
+	}
+
+	async function registerNewItemThenSubmit({ submitter, formElement }) {
+		isRegisteringItem = true;
+		isSaving = true;
+		setMessage('상품 등록 중...', 'info');
+
+		try {
+			const originalItemName = draft.item_name || '';
+			const sanitizedItemName = sanitizeItemName(originalItemName);
+			if (!sanitizedItemName) {
+				throw new Error('상품명에 사용할 수 있는 글자가 없습니다. 상품명을 수정해주세요.');
+			}
+
+			const itemNameWasAdjusted = sanitizedItemName !== originalItemName.trim();
+			if (itemNameWasAdjusted) {
+				draft.item_name = sanitizedItemName;
+			}
+
+			const compressed = await compressImage(draft.photo_file);
+			const payload = new FormData();
+			payload.append('image', compressed);
+			payload.append('item_name', sanitizedItemName);
+			payload.append('description', draft.analysis?.description || '');
+			payload.append('composition_estimate', JSON.stringify(draft.analysis?.composition_estimate || []));
+			payload.append('ai_analysis_id', draft.ai_analysis_id || '');
+			payload.append('ai_analysis', JSON.stringify(draft.analysis || {}));
+
+			const response = await fetch('/api/incoming-mobile/register-item', {
+				method: 'POST',
+				body: payload
+			});
+			const result = await response.json().catch(() => ({}));
+
+			if (!response.ok || !result.success || !result.item?.id) {
+				throw new Error(result.error || '상품 등록에 실패했습니다.');
+			}
+
+			const newItem = result.item;
+			items = [newItem, ...items.filter((existing) => existing.id !== newItem.id)];
+			registerAsItem = false;
+			draft.item_id = newItem.id;
+			draft.item_name = newItem.item_name || sanitizedItemName;
+			setMessage(
+				itemNameWasAdjusted || result.item_name_sanitized
+					? `상품명을 "${draft.item_name}"으로 정리해 등록했습니다. 입출고를 저장합니다...`
+					: '상품이 등록되었습니다. 입출고를 저장합니다...',
+				'info'
+			);
+
+			await tick();
+
+			const form = formElement ?? submitter?.closest('form') ?? submitter?.form;
+			if (form?.requestSubmit) {
+				form.requestSubmit(submitter ?? undefined);
+			} else {
+				form?.submit();
+			}
+		} catch (error) {
+			console.error('상품 등록 오류:', error);
+			setMessage(error.message || '상품 등록에 실패했습니다.', 'error');
+			isSaving = false;
+		} finally {
+			isRegisteringItem = false;
+		}
 	}
 
 	function handleDeleteEnhance() {
@@ -659,15 +756,46 @@
 							</div>
 						{/if}
 
+						<label class="flex items-start gap-2 rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-3">
+							<input
+								type="checkbox"
+								class="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+								bind:checked={registerAsItem}
+								disabled={!draft.analysis || !draft.photo_file}
+							/>
+							<span class="flex flex-col gap-0.5 text-sm">
+								<span class="font-semibold text-slate-700">이 분석 결과를 신규 상품으로 등록</span>
+								<span class="text-xs text-slate-500">
+									{#if !draft.analysis || !draft.photo_file}
+										먼저 사진을 촬영/선택해 AI 분석을 완료하세요.
+									{:else}
+										저장 시 상품명/AI 성분/압축 이미지로 상품을 먼저 등록한 뒤 입출고가 기록됩니다.
+									{/if}
+								</span>
+							</span>
+						</label>
+
 						<label class="grid gap-1">
 							<span class="text-sm font-semibold text-slate-700">기존 상품 연결 선택</span>
-							<select name="item_id" class="rounded-md border border-slate-200 px-3 py-3 text-base" bind:value={draft.item_id} onchange={handleItemSelect}>
+							<select
+								name="item_id"
+								class="rounded-md border border-slate-200 px-3 py-3 text-base disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+								bind:value={draft.item_id}
+								onchange={handleItemSelect}
+								disabled={registerAsItem}
+							>
 								<option value="">연결하지 않음</option>
 								{#each items as item}
 									<option value={item.id}>{item.item_name}</option>
 								{/each}
 							</select>
-							<span class="text-xs text-slate-500">AI 판독 상품명은 아래 상품명에 직접 입력되며, 기존 상품 연결은 수동 선택할 때만 적용됩니다.</span>
+							<span class="text-xs text-slate-500">
+								{#if registerAsItem}
+									신규 상품 등록이 선택되어 있어 기존 상품 연결은 비활성화됩니다.
+								{:else}
+									AI 판독 상품명은 아래 상품명에 직접 입력되며, 기존 상품 연결은 수동 선택할 때만 적용됩니다.
+								{/if}
+							</span>
 						</label>
 
 						<label class="grid gap-1">
@@ -684,6 +812,15 @@
 									<option value={item.item_name}></option>
 								{/each}
 							</datalist>
+							{#if itemNameWillBeAdjusted}
+								<span class="rounded-md border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">
+									{#if sanitizedDraftItemName}
+										저장 시 상품명이 "{sanitizedDraftItemName}"으로 정리됩니다.
+									{:else}
+										사용할 수 없는 문자만 입력되어 있습니다. 상품명을 바꿔주세요.
+									{/if}
+								</span>
+							{/if}
 						</label>
 
 						<label class="grid gap-1">
@@ -724,11 +861,29 @@
 							<div class="grid grid-cols-2 gap-3">
 								<label class="grid gap-1 min-w-0">
 									<span class="text-sm font-semibold text-slate-700">입차 중량</span>
-									<input type="number" step="0.01" name="vehicle_weight_in" class="w-full min-w-0 rounded-md border border-slate-200 px-3 py-3 text-base" bind:value={draft.vehicle_weight_in} oninput={updateVehicleWeight} />
+										<input
+											type="number"
+											inputmode="decimal"
+											step="0.01"
+											min="0"
+											name="vehicle_weight_in"
+											class="w-full min-w-0 rounded-md border border-slate-200 px-3 py-3 text-base"
+											bind:value={draft.vehicle_weight_in}
+											oninput={updateVehicleWeight}
+										/>
 								</label>
 								<label class="grid gap-1 min-w-0">
 									<span class="text-sm font-semibold text-slate-700">출차 중량</span>
-									<input type="number" step="0.01" name="vehicle_weight_out" class="w-full min-w-0 rounded-md border border-slate-200 px-3 py-3 text-base" bind:value={draft.vehicle_weight_out} oninput={updateVehicleWeight} />
+										<input
+											type="number"
+											inputmode="decimal"
+											step="0.01"
+											min="0"
+											name="vehicle_weight_out"
+											class="w-full min-w-0 rounded-md border border-slate-200 px-3 py-3 text-base"
+											bind:value={draft.vehicle_weight_out}
+											oninput={updateVehicleWeight}
+										/>
 								</label>
 							</div>
 						{:else}
@@ -738,12 +893,14 @@
 
 						<label class="grid gap-1">
 							<span class="text-sm font-semibold text-slate-700">총중량 kg</span>
-							<input
-								type="number"
-								step="0.01"
-								name="weight_kg"
-								class="rounded-md border border-slate-200 px-3 py-3 text-base"
-								bind:value={draft.weight_kg}
+								<input
+									type="number"
+									inputmode="decimal"
+									step="0.01"
+									min="0"
+									name="weight_kg"
+									class="rounded-md border border-slate-200 px-3 py-3 text-base"
+									bind:value={draft.weight_kg}
 								readonly={draft.weight_mode === 'vehicle'}
 							/>
 						</label>
@@ -751,7 +908,15 @@
 						<div class="grid grid-cols-2 gap-3">
 							<label class="grid gap-1">
 								<span class="text-sm font-semibold text-slate-700">감량 kg</span>
-								<input type="number" step="0.01" name="deduction_kg" class="rounded-md border border-slate-200 px-3 py-3 text-base" bind:value={draft.deduction_kg} />
+									<input
+										type="number"
+										inputmode="decimal"
+										step="0.01"
+										min="0"
+										name="deduction_kg"
+										class="rounded-md border border-slate-200 px-3 py-3 text-base"
+										bind:value={draft.deduction_kg}
+									/>
 							</label>
 							<div class="rounded-md bg-slate-50 px-3 py-3">
 								<p class="text-sm font-semibold text-slate-500">실중량</p>
@@ -763,7 +928,15 @@
 					<div class="grid gap-3">
 						<label class="grid gap-1">
 							<span class="text-sm font-semibold text-slate-700">단가 원/kg</span>
-							<input type="number" step="1" name="unit_price" class="rounded-md border border-slate-200 px-3 py-3 text-base" bind:value={draft.unit_price} />
+							<input
+								type="number"
+								inputmode="numeric"
+								step="1"
+								min="0"
+								name="unit_price"
+								class="rounded-md border border-slate-200 px-3 py-3 text-base"
+								bind:value={draft.unit_price}
+							/>
 						</label>
 
 						{#if draft.price_recommendations.length}
@@ -818,6 +991,22 @@
 						</div>
 					{/if}
 
+					{#if draft.matched_items.length}
+						<div class="rounded-lg border border-slate-200 bg-white p-3">
+							<p class="text-sm font-bold text-slate-700">유사 상품</p>
+							<div class="mt-2 flex gap-2 overflow-x-auto pb-1">
+								{#each draft.matched_items as item (item.id)}
+									<div class="min-w-[150px] rounded-md bg-slate-50 px-3 py-2 text-sm">
+										<p class="truncate font-semibold">{item.item_name}</p>
+										<p class="mt-1 text-xs text-slate-500">
+											일치도 {Math.round((item.score || 0) * 100)}%
+										</p>
+									</div>
+								{/each}
+							</div>
+						</div>
+					{/if}
+
 					<div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
 						<div class="flex items-center justify-between gap-3">
 							<span class="text-sm font-semibold text-slate-600">저장 상태</span>
@@ -838,7 +1027,7 @@
 							취소
 						</button>
 						<button type="submit" class="rounded-md bg-slate-900 px-4 py-3 text-sm font-bold text-white disabled:opacity-60" disabled={isSaving || isAnalyzing}>
-							{isSaving ? '저장 중' : '저장'}
+							{isRegisteringItem ? '상품 등록 중' : isSaving ? '저장 중' : '저장'}
 						</button>
 					</div>
 					{#if draft.id}

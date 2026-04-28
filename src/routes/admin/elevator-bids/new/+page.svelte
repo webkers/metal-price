@@ -3,12 +3,15 @@
 	import RegionSelector from '$lib/components/elevator/RegionSelector.svelte';
 	import ItemsInfoEditor from '$lib/components/elevator/ItemsInfoEditor.svelte';
 	import BidResultsEditor from '$lib/components/elevator/BidResultsEditor.svelte';
+	import AnnouncementContentModal from '$lib/components/elevator/AnnouncementContentModal.svelte';
 
 	let { data } = $props();
 
 	// 폼 상태
 	let announcementDate = $state('');
+	let bidDeadlineDate = $state('');
 	let announcementTitle = $state('');
+	let complexName = $state('');
 	let regionSido = $state('');
 	let regionSigungu = $state('');
 	let regionEupmyeondong = $state('');
@@ -19,6 +22,15 @@
 	// 공고문 파일 상태
 	let announcementFile = $state(null);
 	let announcementFileName = $state('');
+	let announcementContent = $state('');
+	let announcementContentHtml = $state('');
+	let announcementExtractJson = $state(null);
+	let announcementSourceFileType = $state('');
+	let announcementAiModel = $state('');
+	let announcementAiExtractedAt = $state('');
+	let announcementWarnings = $state([]);
+	let showAnnouncementPreview = $state(false);
+	let isAnalyzingAnnouncement = $state(false);
 
 	// 다중 입력 상태
 	let itemsInfo = $state([{ weight_type: 'passenger', weight_value: 0, floors: 0, quantity: 1 }]);
@@ -45,6 +57,97 @@
 		}
 	});
 
+	async function handleAnnouncementFileChange(event) {
+		const file = event.target.files?.[0];
+		if (!file) {
+			clearAnnouncementAnalysis();
+			return;
+		}
+
+		announcementFile = file;
+		announcementFileName = file.name;
+		await analyzeAnnouncementFile();
+	}
+
+	function clearAnnouncementAnalysis() {
+		announcementFile = null;
+		announcementFileName = '';
+		announcementContent = '';
+		announcementContentHtml = '';
+		announcementExtractJson = null;
+		announcementSourceFileType = '';
+		announcementAiModel = '';
+		announcementAiExtractedAt = '';
+		announcementWarnings = [];
+	}
+
+	async function analyzeAnnouncementFile() {
+		if (!announcementFile) return;
+
+		isAnalyzingAnnouncement = true;
+		announcementWarnings = [];
+
+		try {
+			const formData = new FormData();
+			formData.append('announcement_file', announcementFile);
+
+			const response = await fetch('/api/elevator-bids/extract-announcement', {
+				method: 'POST',
+				body: formData
+			});
+			const result = await response.json();
+
+			if (!response.ok || !result.success) {
+				throw new Error(result.error || '공고문 분석에 실패했습니다.');
+			}
+
+			applyAnnouncementAnalysis(result.data);
+			toastMessage = '공고문 분석이 완료되었습니다. 자동 입력된 값을 확인해주세요.';
+			toastType = 'success';
+		} catch (error) {
+			console.error('공고문 분석 오류:', error);
+			announcementContent = '';
+			announcementContentHtml = '';
+			announcementExtractJson = null;
+			announcementWarnings = [error.message || '공고문 분석에 실패했습니다.'];
+			toastMessage = error.message || '공고문 분석에 실패했습니다.';
+			toastType = 'error';
+		} finally {
+			isAnalyzingAnnouncement = false;
+			setTimeout(() => (toastMessage = ''), 4000);
+		}
+	}
+
+	function applyAnnouncementAnalysis(analysis) {
+		const fields = analysis.announcement_extract_json?.extracted_fields || {};
+
+		announcementContent = analysis.announcement_content || '';
+		announcementContentHtml = analysis.announcement_content_html || '';
+		announcementExtractJson = analysis.announcement_extract_json || null;
+		announcementSourceFileType = analysis.source_file_type || '';
+		announcementAiModel = analysis.model_used || '';
+		announcementAiExtractedAt = analysis.extracted_at || '';
+		announcementWarnings = analysis.warnings || [];
+
+		if (fields.announcement_date) announcementDate = fields.announcement_date;
+		if (fields.bid_deadline_date) bidDeadlineDate = fields.bid_deadline_date;
+		if (fields.announcement_title) announcementTitle = fields.announcement_title;
+		if (fields.complex_name) complexName = fields.complex_name;
+		if (fields.region_sido) regionSido = fields.region_sido;
+		if (fields.region_sigungu) regionSigungu = fields.region_sigungu;
+		if (fields.region_eupmyeondong) regionEupmyeondong = fields.region_eupmyeondong;
+		if (fields.sale_type === 'partial' || fields.sale_type === 'full') saleType = fields.sale_type;
+		if (fields.status === 'ongoing' || fields.status === 'completed') status = fields.status;
+		if (Array.isArray(fields.items_info) && fields.items_info.length > 0) {
+			itemsInfo = fields.items_info.map((item) => ({
+				weight_type: item.weight_type === 'kg' ? 'kg' : 'passenger',
+				weight_value: Number(item.weight_value) || 0,
+				floors: Number(item.floors) || 0,
+				quantity: Number(item.quantity) || 1
+			}));
+		}
+	}
+
 	// 폼 검증
 	function validateForm() {
 		const newErrors = {};
@@ -53,8 +156,16 @@
 			newErrors.announcementDate = '공고일을 선택해주세요.';
 		}
 
+		if (!bidDeadlineDate) {
+			newErrors.bidDeadlineDate = '입찰 마감일을 선택해주세요.';
+		}
+
 		if (!announcementTitle.trim()) {
 			newErrors.announcementTitle = '공고명을 입력해주세요.';
+		}
+
+		if (complexName.trim().length > 200) {
+			newErrors.complexName = '단지명은 200자 이하여야 합니다.';
 		}
 
 		if (!regionSido) {
@@ -106,7 +217,11 @@
 		try {
 			const formData = new FormData();
 			formData.append('announcement_date', announcementDate);
+			formData.append('bid_deadline_date', bidDeadlineDate);
 			formData.append('announcement_title', announcementTitle);
+			if (complexName.trim()) {
+				formData.append('complex_name', complexName.trim());
+			}
 			formData.append('region_sido', regionSido);
 			formData.append('region_sigungu', regionSigungu);
 			if (regionEupmyeondong) {
@@ -121,7 +236,16 @@
 			if (notes.trim()) {
 				formData.append('notes', notes);
 			}
-			if (announcementFile) {
+			if (announcementContent) {
+				formData.append('announcement_content', announcementContent);
+				formData.append('announcement_source_file_name', announcementFileName);
+				formData.append('announcement_source_file_type', announcementSourceFileType);
+				formData.append('announcement_ai_model', announcementAiModel);
+				formData.append('announcement_ai_extracted_at', announcementAiExtractedAt);
+				if (announcementExtractJson) {
+					formData.append('announcement_extract_json', JSON.stringify(announcementExtractJson));
+				}
+			} else if (announcementFile) {
 				formData.append('announcement_file', announcementFile);
 			}
 
@@ -163,7 +287,7 @@
 <div class="container mx-auto px-4 py-6 max-w-4xl">
 	<!-- 헤더 -->
 	<div class="flex items-center gap-4 mb-6">
-		<a href="/admin/elevator-bids" class="btn btn-ghost btn-sm">
+		<a href="/admin/elevator-bids" class="btn btn-ghost btn-sm" aria-label="입찰 목록으로 돌아가기">
 			<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
 				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
 			</svg>
@@ -175,11 +299,79 @@
 	</div>
 
 	<form onsubmit={(e) => { e.preventDefault(); handleSubmit(); }}>
+		<!-- 공고문 파일 -->
+		<div class="bg-base-100 rounded-lg shadow p-6 mb-6 border border-primary/20">
+			<div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+				<div>
+					<h2 class="text-lg font-semibold">공고문 파일</h2>
+					<p class="text-sm text-gray-500 mt-1">
+						PDF, HWP, DOC, DOCX 파일을 선택하면 AI가 입찰 정보를 먼저 추출합니다.
+					</p>
+				</div>
+				{#if announcementContentHtml}
+					<button
+						type="button"
+						class="btn btn-sm btn-outline btn-primary"
+						onclick={() => (showAnnouncementPreview = true)}
+					>
+						정리 문서 보기
+					</button>
+				{/if}
+			</div>
+
+			<div class="form-control mt-4">
+				<input
+					type="file"
+					class="file-input file-input-bordered w-full"
+					accept=".pdf,.hwp,.doc,.docx"
+					disabled={isAnalyzingAnnouncement || isSubmitting}
+					onchange={handleAnnouncementFileChange}
+				/>
+			</div>
+
+			{#if isAnalyzingAnnouncement}
+				<div class="mt-4 flex items-center gap-3 rounded-lg bg-base-200 p-4 text-sm">
+					<span class="loading loading-spinner loading-sm text-primary"></span>
+					<span>공고문을 분석하고 있습니다. 완료되면 입력 가능한 항목이 자동으로 채워집니다.</span>
+				</div>
+			{:else if announcementFileName}
+				<div class="mt-4 rounded-lg bg-base-200 p-4 text-sm">
+					<div class="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+						<div>
+							<p class="font-medium text-base-content">{announcementFileName}</p>
+							{#if announcementAiModel}
+								<p class="text-xs text-gray-500 mt-1">
+									AI 분석 모델: {announcementAiModel}
+								</p>
+							{/if}
+						</div>
+						<button
+							type="button"
+							class="btn btn-sm btn-ghost"
+							onclick={analyzeAnnouncementFile}
+							disabled={!announcementFile}
+						>
+							다시 분석
+						</button>
+					</div>
+					{#if announcementWarnings.length > 0}
+						<div class="mt-3 alert alert-warning py-2 text-xs">
+							<div>
+								{#each announcementWarnings as warning (warning)}
+									<p>{warning}</p>
+								{/each}
+							</div>
+						</div>
+					{/if}
+				</div>
+			{/if}
+		</div>
+
 		<!-- 기본 정보 -->
 		<div class="bg-base-100 rounded-lg shadow p-6 mb-6">
 			<h2 class="text-lg font-semibold mb-4">기본 정보</h2>
 
-			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+			<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
 				<!-- 공고일 -->
 				<div class="form-control">
 					<label class="label" for="announcement_date">
@@ -194,9 +386,29 @@
 						required
 					/>
 					{#if errors.announcementDate}
-						<label class="label">
+						<div class="label">
 							<span class="label-text-alt text-error">{errors.announcementDate}</span>
-						</label>
+						</div>
+					{/if}
+				</div>
+
+				<!-- 입찰 마감일 -->
+				<div class="form-control">
+					<label class="label" for="bid_deadline_date">
+						<span class="label-text">입찰 마감일 *</span>
+					</label>
+					<input
+						id="bid_deadline_date"
+						type="date"
+						class="input input-bordered"
+						class:input-error={errors.bidDeadlineDate || errors.bid_deadline_date}
+						bind:value={bidDeadlineDate}
+						required
+					/>
+					{#if errors.bidDeadlineDate || errors.bid_deadline_date}
+						<div class="label">
+							<span class="label-text-alt text-error">{errors.bidDeadlineDate || errors.bid_deadline_date}</span>
+						</div>
 					{/if}
 				</div>
 
@@ -217,26 +429,49 @@
 				</div>
 			</div>
 
-			<!-- 공고명 -->
-			<div class="form-control mt-4">
-				<label class="label" for="announcement_title">
-					<span class="label-text">공고명 *</span>
-				</label>
-				<input
-					id="announcement_title"
-					type="text"
-					class="input input-bordered"
-					class:input-error={errors.announcementTitle}
-					bind:value={announcementTitle}
-					placeholder="공고명을 입력하세요"
-					maxlength="500"
-					required
-				/>
-				{#if errors.announcementTitle}
-					<label class="label">
-						<span class="label-text-alt text-error">{errors.announcementTitle}</span>
+			<div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+				<!-- 단지명 -->
+				<div class="form-control">
+					<label class="label" for="complex_name">
+						<span class="label-text">단지명</span>
 					</label>
-				{/if}
+					<input
+						id="complex_name"
+						type="text"
+						class="input input-bordered"
+						class:input-error={errors.complexName || errors.complex_name}
+						bind:value={complexName}
+						placeholder="단지명 또는 건물명을 입력하세요"
+						maxlength="200"
+					/>
+					{#if errors.complexName || errors.complex_name}
+						<div class="label">
+							<span class="label-text-alt text-error">{errors.complexName || errors.complex_name}</span>
+						</div>
+					{/if}
+				</div>
+
+				<!-- 공고명 -->
+				<div class="form-control">
+					<label class="label" for="announcement_title">
+						<span class="label-text">공고명 *</span>
+					</label>
+					<input
+						id="announcement_title"
+						type="text"
+						class="input input-bordered"
+						class:input-error={errors.announcementTitle}
+						bind:value={announcementTitle}
+						placeholder="공고명을 입력하세요"
+						maxlength="500"
+						required
+					/>
+					{#if errors.announcementTitle}
+						<div class="label">
+							<span class="label-text-alt text-error">{errors.announcementTitle}</span>
+						</div>
+					{/if}
+				</div>
 			</div>
 		</div>
 
@@ -287,36 +522,6 @@
 			{/if}
 		</div>
 
-		<!-- 공고문 파일 -->
-		<div class="bg-base-100 rounded-lg shadow p-6 mb-6">
-			<h2 class="text-lg font-semibold mb-4">공고문 파일 (선택)</h2>
-			<p class="text-sm text-gray-500 mb-3">
-				PDF, HWP, DOCX 파일을 업로드하면 텍스트 내용이 자동 추출됩니다.
-			</p>
-			<div class="form-control">
-				<input
-					type="file"
-					class="file-input file-input-bordered w-full"
-					accept=".pdf,.hwp,.docx"
-					onchange={(e) => {
-						const file = e.target.files?.[0];
-						if (file) {
-							announcementFile = file;
-							announcementFileName = file.name;
-						} else {
-							announcementFile = null;
-							announcementFileName = '';
-						}
-					}}
-				/>
-				{#if announcementFileName}
-					<label class="label">
-						<span class="label-text-alt text-info">선택된 파일: {announcementFileName}</span>
-					</label>
-				{/if}
-			</div>
-		</div>
-
 		<!-- 메모 -->
 		<div class="bg-base-100 rounded-lg shadow p-6 mb-6">
 			<h2 class="text-lg font-semibold mb-4">메모</h2>
@@ -349,3 +554,10 @@
 		</div>
 	</div>
 {/if}
+
+<AnnouncementContentModal
+	bind:show={showAnnouncementPreview}
+	content={announcementContent}
+	contentHtml={announcementContentHtml}
+	title="공고문 정리 - {announcementTitle || announcementFileName}"
+/>

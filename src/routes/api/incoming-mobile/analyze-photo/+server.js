@@ -1,5 +1,11 @@
 import { json } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
+import {
+	buildAnalysisEmbeddingText,
+	buildItemAiMetadataPayload,
+	buildNameCandidates as buildAiNameCandidates,
+	normalizeAiText
+} from '$lib/server/aiItemMetadata.js';
 import { getMetalPrices } from '$lib/services/metalPriceService.js';
 
 const MAX_IMAGE_SIZE = 8 * 1024 * 1024;
@@ -10,6 +16,17 @@ const ALLOWED_IMAGE_TYPES = new Set([
 	'image/webp',
 	'image/gif'
 ]);
+const ANALYSIS_SCHEMA_VERSION = 1;
+const PROMPT_VERSION = 'incoming-photo-v2-market-feedback';
+const DEFAULT_VISION_MODEL = 'gpt-5.5';
+const DEFAULT_EMBEDDING_MODEL = 'text-embedding-3-small';
+const PRICE_SOURCE_PRIORITY = [
+	'matched_item_history',
+	'market_adjusted_feedback',
+	'photo_similarity',
+	'history_median',
+	'composition_market'
+];
 
 const ANALYSIS_SCHEMA = {
 	type: 'object',
@@ -91,6 +108,7 @@ export async function POST({ request, locals }) {
 		]);
 
 		const prices = pricesResult.data || [];
+		const marketSnapshot = buildMarketSnapshot({ prices, metalPrices });
 		const imageBuffer = Buffer.from(await imageFile.arrayBuffer());
 		const analysis = await analyzeImage({
 			imageBuffer,
@@ -101,15 +119,23 @@ export async function POST({ request, locals }) {
 		});
 
 		const historyRows = await loadHistoricalRows(supabase, analysis, transactionType);
-		const embedding = await createEmbedding(buildEmbeddingText(analysis));
+		const feedbackRows = await loadFeedbackRows(supabase, analysis, transactionType);
+		const embeddingResult = await createEmbedding(buildAnalysisEmbeddingText(analysis));
+		const embedding = embeddingResult?.embedding || null;
+		const matchedItems = await loadSimilarItems(supabase, analysis, embedding);
+		const matchedItemHistoryRows = await loadMatchedItemHistoryRows(supabase, matchedItems, transactionType);
 		const similarRecords = embedding ? await loadSimilarRecords(supabase, embedding, transactionType) : [];
 		const priceRecommendations = buildPriceRecommendations({
 			analysis,
+			transactionType,
 			prices,
 			metalPrices,
+			matchedItemHistoryRows,
 			historyRows,
+			feedbackRows,
 			similarRecords
 		});
+		const bestRecommendation = selectBestRecommendation(priceRecommendations);
 
 		const storagePath = await uploadImage(supabase, imageFile, user.id, mimeType);
 		const savedAnalysis = await saveAnalysis({
@@ -118,7 +144,18 @@ export async function POST({ request, locals }) {
 			storagePath,
 			analysis,
 			embedding,
-			priceRecommendations
+			embeddingModel: embeddingResult?.model || null,
+			priceRecommendations,
+			marketSnapshot,
+			bestRecommendation,
+			recommendationContext: buildRecommendationContext({
+				matchedItems,
+				matchedItemHistoryRows,
+				historyRows,
+				feedbackRows,
+				similarRecords,
+				bestRecommendation
+			})
 		});
 
 		return json({
@@ -129,6 +166,7 @@ export async function POST({ request, locals }) {
 				storage_path: storagePath,
 				matched_item_id: null,
 				matched_item_name: null,
+				matched_items: matchedItems.slice(0, 5),
 				price_recommendations: priceRecommendations,
 				similar_records: similarRecords.slice(0, 5)
 			}
@@ -143,7 +181,7 @@ export async function POST({ request, locals }) {
 }
 
 async function analyzeImage({ imageBuffer, mimeType, prices, metalPrices, transactionType }) {
-	let model = env.OPENAI_VISION_MODEL || 'gpt-5.4';
+	let model = env.OPENAI_VISION_MODEL || DEFAULT_VISION_MODEL;
 	const fallbackModel = env.OPENAI_VISION_FALLBACK_MODEL || 'gpt-4.1-mini';
 	const dataUrl = `data:${mimeType};base64,${imageBuffer.toString('base64')}`;
 	const priceSummary = prices.map((price) => ({
@@ -260,6 +298,8 @@ function shouldRetryWithFallback(body, model, fallbackModel) {
 }
 
 async function createEmbedding(input) {
+	const model = env.OPENAI_EMBEDDING_MODEL || DEFAULT_EMBEDDING_MODEL;
+
 	try {
 		const response = await fetch('https://api.openai.com/v1/embeddings', {
 			method: 'POST',
@@ -268,7 +308,7 @@ async function createEmbedding(input) {
 				'Content-Type': 'application/json'
 			},
 			body: JSON.stringify({
-				model: env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small',
+				model,
 				input
 			})
 		});
@@ -276,13 +316,13 @@ async function createEmbedding(input) {
 		const body = await response.json().catch(() => null);
 		if (!response.ok) {
 			console.warn('[INCOMING MOBILE AI] 임베딩 생성 실패:', body?.error?.message || response.status);
-			return null;
+			return { embedding: null, model };
 		}
 
-		return body?.data?.[0]?.embedding || null;
+		return { embedding: body?.data?.[0]?.embedding || null, model };
 	} catch (error) {
 		console.warn('[INCOMING MOBILE AI] 임베딩 생성 예외:', error.message);
-		return null;
+		return { embedding: null, model };
 	}
 }
 
@@ -303,7 +343,18 @@ async function uploadImage(supabase, imageFile, userId, mimeType) {
 	return filePath;
 }
 
-async function saveAnalysis({ supabase, userId, storagePath, analysis, embedding, priceRecommendations }) {
+async function saveAnalysis({
+	supabase,
+	userId,
+	storagePath,
+	analysis,
+	embedding,
+	embeddingModel,
+	priceRecommendations,
+	marketSnapshot,
+	bestRecommendation,
+	recommendationContext
+}) {
 	const insertPayload = {
 		storage_path: storagePath,
 		detected_item_name: analysis.detected_item_name || null,
@@ -316,8 +367,14 @@ async function saveAnalysis({ supabase, userId, storagePath, analysis, embedding
 		confidence: analysis.confidence ?? null,
 		analysis_json: analysis,
 		price_recommendations: priceRecommendations || [],
+		market_snapshot: marketSnapshot || {},
+		recommendation_context: recommendationContext || {},
+		best_recommended_unit_price: bestRecommendation?.unit_price ?? null,
 		embedding,
-		model_used: analysis._model_used || env.OPENAI_VISION_MODEL || 'gpt-5.4',
+		embedding_model: embeddingModel,
+		model_used: analysis._model_used || env.OPENAI_VISION_MODEL || DEFAULT_VISION_MODEL,
+		prompt_version: PROMPT_VERSION,
+		analysis_schema_version: ANALYSIS_SCHEMA_VERSION,
 		created_by: userId
 	};
 
@@ -364,6 +421,48 @@ async function loadHistoricalRows(supabase, analysis, transactionType) {
 		.slice(0, 30);
 }
 
+async function loadFeedbackRows(supabase, analysis, transactionType) {
+	const { data, error } = await supabase
+		.from('incoming_price_feedback')
+		.select(`
+			id,
+			incoming_item_id,
+			ai_analysis_id,
+			incoming_date,
+			item_name,
+			normalized_item_key,
+			quality_grade,
+			tags,
+			condition,
+			actual_unit_price,
+			recommended_unit_price,
+			market_unit_price,
+			final_to_market_ratio,
+			prediction_error_pct,
+			transaction_type
+		`)
+		.eq('transaction_type', transactionType)
+		.order('incoming_date', { ascending: false })
+		.limit(240);
+
+	if (error) {
+		console.warn('[INCOMING MOBILE AI] 가격 피드백 조회 실패:', error.message);
+		return [];
+	}
+
+	const candidates = buildNameCandidates(analysis);
+	if (candidates.length === 0) return [];
+
+	return (data || [])
+		.map((row) => ({
+			...row,
+			relevance_score: scoreFeedbackRow(row, analysis, candidates)
+		}))
+		.filter((row) => row.relevance_score > 0)
+		.sort((a, b) => b.relevance_score - a.relevance_score)
+		.slice(0, 40);
+}
+
 async function loadSimilarRecords(supabase, embedding, transactionType) {
 	const { data, error } = await supabase.rpc('match_incoming_ai_analyses', {
 		query_embedding: embedding,
@@ -380,7 +479,66 @@ async function loadSimilarRecords(supabase, embedding, transactionType) {
 	return data || [];
 }
 
-function buildPriceRecommendations({ analysis, prices, metalPrices, historyRows, similarRecords }) {
+async function loadSimilarItems(supabase, analysis, embedding) {
+	const metadata = buildItemAiMetadataPayload({ analysis, embedding });
+	const { data, error } = await supabase.rpc('match_items_by_ai_metadata', {
+		query_embedding: embedding,
+		query_normalized_key: metadata.ai_normalized_key,
+		query_tags: metadata.ai_tags,
+		query_materials: metadata.ai_materials,
+		query_quality_grade: metadata.ai_quality_grade,
+		match_count: 5,
+		min_score: 0.15
+	});
+
+	if (error) {
+		console.warn('[INCOMING MOBILE AI] 유사 상품 조회 실패:', error.message);
+		return [];
+	}
+
+	return data || [];
+}
+
+async function loadMatchedItemHistoryRows(supabase, matchedItems, transactionType) {
+	const itemIds = (matchedItems || []).map((item) => item.id).filter(Boolean);
+	if (itemIds.length === 0) return [];
+
+	const itemById = new Map(matchedItems.map((item) => [item.id, item]));
+	const { data, error } = await supabase
+		.from('incoming_items')
+		.select('id, incoming_date, item_name, item_id, weight_kg, deduction_kg, unit_price, total_price, transaction_type, vehicle_number, vendor_name')
+		.eq('status', 'completed')
+		.eq('transaction_type', transactionType)
+		.in('item_id', itemIds)
+		.not('unit_price', 'is', null)
+		.order('incoming_date', { ascending: false })
+		.limit(120);
+
+	if (error) {
+		console.warn('[INCOMING MOBILE AI] 유사 상품 거래 조회 실패:', error.message);
+		return [];
+	}
+
+	return (data || []).map((row) => {
+		const matchedItem = itemById.get(row.item_id);
+		return {
+			...row,
+			matched_item_score: Number(matchedItem?.score) || 0,
+			matched_item_name: matchedItem?.item_name || null
+		};
+	});
+}
+
+function buildPriceRecommendations({
+	analysis,
+	transactionType,
+	prices,
+	metalPrices,
+	matchedItemHistoryRows,
+	historyRows,
+	feedbackRows,
+	similarRecords
+}) {
 	const recommendations = [];
 
 	const compositionPrice = calculateCompositionPrice(analysis.composition_estimate || [], prices, metalPrices);
@@ -390,6 +548,43 @@ function buildPriceRecommendations({ analysis, prices, metalPrices, historyRows,
 			label: '성분 시세',
 			unit_price: compositionPrice,
 			reason: 'AI 추정 성분과 현재 금속 시세 반영'
+		});
+	}
+
+	const matchedItemPrices = (matchedItemHistoryRows || [])
+		.map((row) => ({
+			value: Number(row.unit_price),
+			weight: Math.max(Number(row.matched_item_score) || 0.1, 0.1)
+		}))
+		.filter((item) => Number.isFinite(item.value) && item.value >= 0);
+	if (matchedItemPrices.length > 0) {
+		const matchedItemCount = new Set(
+			(matchedItemHistoryRows || []).map((row) => row.item_id).filter(Boolean)
+		).size;
+		const typeLabel = transactionType === 'outgoing' ? '출고' : '입고';
+		recommendations.push({
+			source: 'matched_item_history',
+			label: `유사 상품 ${typeLabel}`,
+			unit_price: Math.round(weightedMedian(matchedItemPrices)),
+			reason: `AI 메타 유사 상품 ${matchedItemCount}개 ${typeLabel} 거래 ${matchedItemPrices.length}건 가중 중앙값`
+		});
+	}
+
+	const marketAdjustedPrices = (feedbackRows || [])
+		.map((row) => ({
+			value: compositionPrice > 0 && Number(row.final_to_market_ratio) > 0
+				? Number(row.final_to_market_ratio) * compositionPrice
+				: null,
+			weight: Math.max(Number(row.relevance_score) || 1, 1)
+		}))
+		.filter((item) => Number.isFinite(item.value) && item.value >= 0);
+
+	if (marketAdjustedPrices.length > 0) {
+		recommendations.push({
+			source: 'market_adjusted_feedback',
+			label: '시세 보정 피드백',
+			unit_price: Math.round(weightedMedian(marketAdjustedPrices)),
+			reason: `확정 거래 ${marketAdjustedPrices.length}건의 당시 시세 대비 거래 비율을 현재 시세에 보정`
 		});
 	}
 
@@ -406,18 +601,56 @@ function buildPriceRecommendations({ analysis, prices, metalPrices, historyRows,
 	}
 
 	const similarPrices = similarRecords
-		.map((row) => Number(row.incoming_item?.unit_price))
-		.filter((price) => Number.isFinite(price) && price >= 0);
+		.map((row) => ({
+			value: Number(row.incoming_item?.unit_price),
+			weight: Math.max(Number(row.similarity) || 0.1, 0.1)
+		}))
+		.filter((item) => Number.isFinite(item.value) && item.value >= 0);
 	if (similarPrices.length > 0) {
 		recommendations.push({
 			source: 'photo_similarity',
 			label: '유사 사진',
-			unit_price: Math.round(average(similarPrices)),
-			reason: `AI 유사도 기반 거래 ${similarPrices.length}건 평균`
+			unit_price: Math.round(weightedMedian(similarPrices)),
+			reason: `AI 유사도 기반 거래 ${similarPrices.length}건 가중 중앙값`
 		});
 	}
 
 	return dedupeRecommendations(recommendations).filter((item) => item.unit_price >= 0).slice(0, 4);
+}
+
+function buildMarketSnapshot({ prices, metalPrices }) {
+	return {
+		generated_at: new Date().toISOString(),
+		active_prices: (prices || []).map((price) => ({
+			metal_name: price.metal_name,
+			price_per_kg: price.price_per_kg,
+			previous_price: price.previous_price,
+			change_percentage: price.change_percentage,
+			updated_at: price.updated_at
+		})),
+		international: metalPrices?.international || [],
+		local: metalPrices?.local || [],
+		exchangeRate: metalPrices?.exchangeRate || null
+	};
+}
+
+function buildRecommendationContext({
+	matchedItems,
+	matchedItemHistoryRows,
+	historyRows,
+	feedbackRows,
+	similarRecords,
+	bestRecommendation
+}) {
+	return {
+		matched_item_count: matchedItems?.length || 0,
+		matched_item_history_count: matchedItemHistoryRows?.length || 0,
+		history_count: historyRows?.length || 0,
+		feedback_count: feedbackRows?.length || 0,
+		similar_record_count: similarRecords?.length || 0,
+		selected_source: bestRecommendation?.source || null,
+		selected_unit_price: bestRecommendation?.unit_price ?? null
+	};
 }
 
 function calculateCompositionPrice(compositionEstimate, prices, metalPrices) {
@@ -442,29 +675,8 @@ function calculateCompositionPrice(compositionEstimate, prices, metalPrices) {
 	return Math.round(total);
 }
 
-function buildEmbeddingText(analysis) {
-	return [
-		analysis.detected_item_name,
-		analysis.normalized_item_key,
-		analysis.description,
-		analysis.condition,
-		analysis.quality_grade,
-		...(analysis.tags || []),
-		...(analysis.contaminants || []),
-		...(analysis.composition_estimate || []).map((component) => `${component.metal} ${component.estimated_ratio} ${component.evidence}`)
-	].filter(Boolean).join('\n');
-}
-
 function buildNameCandidates(analysis) {
-	return [
-		analysis.detected_item_name,
-		analysis.normalized_item_key,
-		...(analysis.tags || []),
-		...(analysis.composition_estimate || []).map((component) => component.metal)
-	]
-		.filter(Boolean)
-		.map(normalizeText)
-		.filter((value) => value.length >= 2);
+	return buildAiNameCandidates(analysis);
 }
 
 function scoreHistoryName(itemName, candidates) {
@@ -478,6 +690,21 @@ function scoreHistoryName(itemName, candidates) {
 		}
 		return score;
 	}, 0);
+}
+
+function scoreFeedbackRow(row, analysis, candidates) {
+	const nameScore = Math.max(
+		scoreHistoryName(row.item_name, candidates),
+		scoreHistoryName(row.normalized_item_key, candidates)
+	);
+	if (nameScore <= 0) return 0;
+
+	const analysisTags = new Set((analysis.tags || []).map(normalizeText).filter(Boolean));
+	const rowTags = (row.tags || []).map(normalizeText).filter(Boolean);
+	const tagOverlap = rowTags.filter((tag) => analysisTags.has(tag)).length;
+	const qualityBonus = row.quality_grade && row.quality_grade === analysis.quality_grade ? 15 : 0;
+
+	return nameScore + qualityBonus + Math.min(tagOverlap * 8, 24);
 }
 
 function resolveMetalPrice(metalName, priceMap) {
@@ -530,9 +757,7 @@ function extractResponseText(body) {
 }
 
 function normalizeText(value) {
-	return String(value || '')
-		.toLowerCase()
-		.replace(/[\s()[\]{}_\-.,/\\]/g, '');
+	return normalizeAiText(value);
 }
 
 function getImageExtension(fileName, mimeType) {
@@ -559,8 +784,31 @@ function median(values) {
 	return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-function average(values) {
-	return values.reduce((sum, value) => sum + value, 0) / values.length;
+function weightedMedian(items) {
+	const sorted = [...items]
+		.filter((item) => Number.isFinite(item.value) && item.value >= 0)
+		.sort((a, b) => a.value - b.value);
+	if (sorted.length === 0) return 0;
+
+	const totalWeight = sorted.reduce((sum, item) => sum + Math.max(Number(item.weight) || 0, 0), 0);
+	if (totalWeight <= 0) return median(sorted.map((item) => item.value));
+
+	let cumulative = 0;
+	for (const item of sorted) {
+		cumulative += Math.max(Number(item.weight) || 0, 0);
+		if (cumulative >= totalWeight / 2) return item.value;
+	}
+
+	return sorted[sorted.length - 1].value;
+}
+
+function selectBestRecommendation(recommendations) {
+	for (const source of PRICE_SOURCE_PRIORITY) {
+		const recommendation = recommendations.find((item) => item.source === source);
+		if (recommendation) return recommendation;
+	}
+
+	return recommendations[0] || null;
 }
 
 function dedupeRecommendations(recommendations) {

@@ -6,12 +6,16 @@
 	import AiAnalysisModal from '$lib/components/elevator/AiAnalysisModal.svelte';
 	import AnnouncementContentModal from '$lib/components/elevator/AnnouncementContentModal.svelte';
 	import ContractGeneratorModal from '$lib/components/elevator/ContractGeneratorModal.svelte';
+	import EstimateGeneratorModal from '$lib/components/elevator/EstimateGeneratorModal.svelte';
+	import GeneratedEstimatesList from '$lib/components/elevator/GeneratedEstimatesList.svelte';
 
 	let { data } = $props();
 
 	// 폼 상태 (기존 데이터로 초기화)
 	let announcementDate = $state(data.bid.announcement_date || '');
+	let bidDeadlineDate = $state(data.bid.bid_deadline_date || data.bid.announcement_date || '');
 	let announcementTitle = $state(data.bid.announcement_title || '');
+	let complexName = $state(data.bid.complex_name || '');
 	let regionSido = $state(data.bid.region_sido || '');
 	let regionSigungu = $state(data.bid.region_sigungu || '');
 	let regionEupmyeondong = $state(data.bid.region_eupmyeondong || '');
@@ -31,6 +35,7 @@
 
 	// 공고문 관련 상태
 	let announcementContent = $state(data.bid.announcement_content || '');
+	let announcementContentHtml = $state(data.bid.announcement_content_html || '');
 	let announcementFile = $state(null);
 	let announcementFileName = $state('');
 	let showAnnouncementModal = $state(false);
@@ -53,6 +58,10 @@
 	// 계약서 생성 모달 상태
 	let showContractModal = $state(false);
 	let selectedWinningCompany = $state(null);
+
+	// 산출 내역서 생성 상태
+	let showEstimateModal = $state(false);
+	let generatedEstimatesState = $state(data.generatedEstimates || []);
 
 	// 총대수 자동 계산
 	let totalQuantity = $derived(
@@ -134,8 +143,16 @@
 			newErrors.announcementDate = '공고일을 선택해주세요.';
 		}
 
+		if (!bidDeadlineDate) {
+			newErrors.bidDeadlineDate = '입찰 마감일을 선택해주세요.';
+		}
+
 		if (!announcementTitle.trim()) {
 			newErrors.announcementTitle = '공고명을 입력해주세요.';
+		}
+
+		if (complexName.trim().length > 200) {
+			newErrors.complexName = '단지명은 200자 이하여야 합니다.';
 		}
 
 		if (!regionSido) {
@@ -184,7 +201,9 @@
 		try {
 			const formData = new FormData();
 			formData.append('announcement_date', announcementDate);
+			formData.append('bid_deadline_date', bidDeadlineDate);
 			formData.append('announcement_title', announcementTitle);
+			formData.append('complex_name', complexName.trim());
 			formData.append('region_sido', regionSido);
 			formData.append('region_sigungu', regionSigungu);
 			if (regionEupmyeondong) {
@@ -280,7 +299,7 @@
 	<!-- 헤더 -->
 	<div class="flex items-center justify-between gap-4 mb-6">
 		<div class="flex items-center gap-4">
-			<a href="/admin/elevator-bids" class="btn btn-ghost btn-sm">
+			<a href="/admin/elevator-bids" class="btn btn-ghost btn-sm" aria-label="입찰 목록으로 돌아가기">
 				<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
 					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
 				</svg>
@@ -322,7 +341,7 @@
 		<div class="bg-base-100 rounded-lg shadow p-6 mb-6">
 			<h2 class="text-lg font-semibold mb-4">기본 정보</h2>
 
-			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+			<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
 				<!-- 공고일 -->
 				<div class="form-control">
 					<label class="label" for="announcement_date">
@@ -337,9 +356,29 @@
 						required
 					/>
 					{#if errors.announcementDate}
-						<label class="label">
+						<div class="label">
 							<span class="label-text-alt text-error">{errors.announcementDate}</span>
-						</label>
+						</div>
+					{/if}
+				</div>
+
+				<!-- 입찰 마감일 -->
+				<div class="form-control">
+					<label class="label" for="bid_deadline_date">
+						<span class="label-text">입찰 마감일 *</span>
+					</label>
+					<input
+						id="bid_deadline_date"
+						type="date"
+						class="input input-bordered"
+						class:input-error={errors.bidDeadlineDate || errors.bid_deadline_date}
+						bind:value={bidDeadlineDate}
+						required
+					/>
+					{#if errors.bidDeadlineDate || errors.bid_deadline_date}
+						<div class="label">
+							<span class="label-text-alt text-error">{errors.bidDeadlineDate || errors.bid_deadline_date}</span>
+						</div>
 					{/if}
 				</div>
 
@@ -360,26 +399,49 @@
 				</div>
 			</div>
 
-			<!-- 공고명 -->
-			<div class="form-control mt-4">
-				<label class="label" for="announcement_title">
-					<span class="label-text">공고명 *</span>
-				</label>
-				<input
-					id="announcement_title"
-					type="text"
-					class="input input-bordered"
-					class:input-error={errors.announcementTitle}
-					bind:value={announcementTitle}
-					placeholder="공고명을 입력하세요"
-					maxlength="500"
-					required
-				/>
-				{#if errors.announcementTitle}
-					<label class="label">
-						<span class="label-text-alt text-error">{errors.announcementTitle}</span>
+			<div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+				<!-- 단지명 -->
+				<div class="form-control">
+					<label class="label" for="complex_name">
+						<span class="label-text">단지명</span>
 					</label>
-				{/if}
+					<input
+						id="complex_name"
+						type="text"
+						class="input input-bordered"
+						class:input-error={errors.complexName || errors.complex_name}
+						bind:value={complexName}
+						placeholder="단지명 또는 건물명을 입력하세요"
+						maxlength="200"
+					/>
+					{#if errors.complexName || errors.complex_name}
+						<div class="label">
+							<span class="label-text-alt text-error">{errors.complexName || errors.complex_name}</span>
+						</div>
+					{/if}
+				</div>
+
+				<!-- 공고명 -->
+				<div class="form-control">
+					<label class="label" for="announcement_title">
+						<span class="label-text">공고명 *</span>
+					</label>
+					<input
+						id="announcement_title"
+						type="text"
+						class="input input-bordered"
+						class:input-error={errors.announcementTitle}
+						bind:value={announcementTitle}
+						placeholder="공고명을 입력하세요"
+						maxlength="500"
+						required
+					/>
+					{#if errors.announcementTitle}
+						<div class="label">
+							<span class="label-text-alt text-error">{errors.announcementTitle}</span>
+						</div>
+					{/if}
+				</div>
 			</div>
 		</div>
 
@@ -514,9 +576,9 @@
 					}}
 				/>
 				{#if announcementFileName}
-					<label class="label">
+					<div class="label">
 						<span class="label-text-alt text-info">선택된 파일: {announcementFileName}</span>
-					</label>
+					</div>
 				{/if}
 			</div>
 		</div>
@@ -533,7 +595,16 @@
 		</div>
 
 		<!-- 버튼 -->
-		<div class="flex justify-end gap-2">
+		<div class="flex justify-end gap-2 flex-wrap">
+			<button
+				type="button"
+				class="btn btn-success"
+				onclick={() => (showEstimateModal = true)}
+				disabled={data.estimateTemplates.length === 0}
+				title={data.estimateTemplates.length === 0 ? '먼저 산출 내역서 템플릿을 등록하세요' : '입찰 정보로 산출 내역서 자동 생성'}
+			>
+				📊 산출 내역서 생성
+			</button>
 			<a href="/admin/elevator-bids" class="btn btn-ghost">취소</a>
 			<button type="submit" class="btn btn-primary" disabled={isSubmitting}>
 				{#if isSubmitting}
@@ -543,6 +614,9 @@
 			</button>
 		</div>
 	</form>
+
+	<!-- 생성된 산출 내역서 목록 -->
+	<GeneratedEstimatesList bind:items={generatedEstimatesState} />
 </div>
 
 <!-- 삭제 확인 모달 -->
@@ -563,7 +637,7 @@
 				</button>
 			</div>
 		</div>
-		<div class="modal-backdrop" onclick={() => (showDeleteModal = false)}></div>
+		<button type="button" class="modal-backdrop" onclick={() => (showDeleteModal = false)} aria-label="삭제 확인 닫기"></button>
 	</div>
 {/if}
 
@@ -589,6 +663,7 @@
 <AnnouncementContentModal
 	bind:show={showAnnouncementModal}
 	content={announcementContent}
+	contentHtml={announcementContentHtml}
 	title="공고문 내용 - {data.bid.announcement_title}"
 />
 
@@ -602,3 +677,15 @@
 		selectedWinningCompany = null;
 	}}
 />
+
+<!-- 산출 내역서 생성 모달 -->
+{#if showEstimateModal}
+	<EstimateGeneratorModal
+		bidId={data.bid.id}
+		templates={data.estimateTemplates}
+		onClose={() => (showEstimateModal = false)}
+		onGenerated={(item) => {
+			generatedEstimatesState = [item, ...generatedEstimatesState];
+		}}
+	/>
+{/if}

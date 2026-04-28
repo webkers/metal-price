@@ -1,12 +1,11 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
+import { getFirstZodIssueMessage, getZodFieldErrors } from '$lib/validation/itemName.js';
+import { itemNameSchema } from '$lib/server/validation/itemName.js';
 
 // 입력 검증 스키마
 const ItemUpdateSchema = z.object({
-	item_name: z.string()
-		.min(1, '상품명을 입력해주세요')
-		.max(100, '상품명은 100자 이하여야 합니다')
-		.regex(/^[가-힣a-zA-Z0-9\s\(\)\-\.\,\:\[\]\_]+$/, '상품명에 사용할 수 없는 문자가 포함되어 있습니다'),
+	item_name: itemNameSchema,
 	description: z.string().optional(),
 	composition: z.record(z.string(), z.number().positive('비율은 0보다 커야 합니다').max(1, '비율은 1 이하여야 합니다'))
 		.refine(
@@ -184,17 +183,12 @@ export const actions = {
 
 			if (!validation.success) {
 				console.log('Validation error:', validation.error);
-				const errors = validation.error.errors || validation.error.issues || [];
 				return fail(400, {
-					error: errors[0]?.message || '입력 데이터가 유효하지 않습니다',
-					fieldErrors: Object.fromEntries(
-						errors.map(err => [
-							err.path && err.path.length > 0 ? err.path[0] : 'general',
-							err.message
-						])
-					)
+					error: getFirstZodIssueMessage(validation.error),
+					fieldErrors: getZodFieldErrors(validation.error)
 				});
 			}
+			const validatedItemName = validation.data.item_name;
 
 			// 존재 여부 확인
 			const { data: existing } = await supabase
@@ -215,7 +209,7 @@ export const actions = {
 			const { data: duplicate } = await supabase
 				.from('items')
 				.select('id')
-				.eq('item_name', itemName)
+				.eq('item_name', validatedItemName)
 				.neq('id', id)
 				.eq('is_active', true)
 				.single();
@@ -252,7 +246,7 @@ export const actions = {
 
 			// 데이터 업데이트
 			const updateData = {
-				item_name: itemName,
+				item_name: validatedItemName,
 				description: description || null,
 				composition,
 				margin_rate: marginRate,

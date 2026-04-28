@@ -1,23 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-
-// 입력 검증 스키마
-const ItemSchema = z.object({
-	item_name: z.string()
-		.min(1, '상품명을 입력해주세요')
-		.max(100, '상품명은 100자 이하여야 합니다')
-		.regex(/^[가-힣a-zA-Z0-9\s\(\)\-\.\,\:\[\]\_]+$/, '상품명에 사용할 수 없는 문자가 포함되어 있습니다'),
-	description: z.string().optional(),
-	composition: z.record(z.number().positive('비율은 0보다 커야 합니다').max(1, '비율은 1 이하여야 합니다'))
-		.refine(
-			(data) => Object.values(data).reduce((sum, val) => sum + val, 0) <= 1,
-			'금속 구성 비율의 합이 1을 초과할 수 없습니다'
-		)
-});
-
-const UpdateItemSchema = ItemSchema.extend({
-	id: z.string().uuid('올바른 ID 형식이 아닙니다')
-});
+import { getFirstZodIssueMessage } from '$lib/validation/itemName.js';
+import { itemNameSchema } from '$lib/server/validation/itemName.js';
 
 /** @type {import('./$types').PageServerLoad} */
 export async function load({ locals }) {
@@ -189,15 +173,17 @@ export const actions = {
 
 			// 기본 검증
 			const validation = z.object({
-				id: z.string().uuid(),
-				item_name: z.string().min(1).max(100)
+				id: z.string().uuid('올바른 ID 형식이 아닙니다'),
+				item_name: itemNameSchema
 			}).safeParse({ id, item_name: itemName });
 
 			if (!validation.success) {
 				return fail(400, {
-					error: validation.error.errors[0].message
+					error: getFirstZodIssueMessage(validation.error)
 				});
 			}
+
+			const validatedItemName = validation.data.item_name;
 
 			// 존재 여부 확인
 			const { data: existing } = await supabase
@@ -215,7 +201,7 @@ export const actions = {
 			const { data: duplicate } = await supabase
 				.from('items')
 				.select('id')
-				.eq('item_name', itemName)
+				.eq('item_name', validatedItemName)
 				.neq('id', id)
 				.eq('is_active', true)
 				.single();
@@ -228,7 +214,7 @@ export const actions = {
 			const { data, error: updateError } = await supabase
 				.from('items')
 				.update({
-					item_name: itemName,
+					item_name: validatedItemName,
 					description: description || null,
 					updated_by: user.id
 				})
@@ -243,7 +229,7 @@ export const actions = {
 
 			return {
 				success: true,
-				message: `${itemName} 상품이 성공적으로 수정되었습니다`,
+				message: `${validatedItemName} 상품이 성공적으로 수정되었습니다`,
 				data
 			};
 

@@ -1,5 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
+import { calculateVehicleWeight } from '$lib/server/incomingItems.js';
 
 // 입력 검증 스키마 (필수 정보를 선택 사항으로 변경 - 상태 관리 기능)
 // 비즈니스 로직 검증(positive, max 등)은 수동 검증에서 처리하므로 Zod는 타입만 검증
@@ -152,7 +153,19 @@ export const actions = {
 		}
 
 		try {
+			// 존재 여부와 거래 유형은 서버 데이터 기준으로 확인합니다.
+			const { data: existing } = await supabase
+				.from('incoming_items')
+				.select('item_name, transaction_type')
+				.eq('id', id)
+				.single();
+
+			if (!existing) {
+				return fail(404, { error: '존재하지 않는 거래 기록입니다' });
+			}
+
 			const formData = await request.formData();
+			const transactionType = existing.transaction_type === 'outgoing' ? 'outgoing' : 'incoming';
 			const incomingDate = formData.get('incoming_date')?.toString().trim();
 			const itemNameRaw = formData.get('item_name')?.toString();
 			const itemName = itemNameRaw?.trim() || null;
@@ -165,6 +178,9 @@ export const actions = {
 			const vendorName = vendorNameRaw?.trim() || null;
 			const vehicleNumberRaw = formData.get('vehicle_number')?.toString();
 			const vehicleNumber = vehicleNumberRaw?.trim() || null;
+			const weightMode = formData.get('weight_mode')?.toString().trim() === 'vehicle'
+				? 'vehicle'
+				: 'manual';
 
 			// 차량 무게 파싱
 			const vehicleWeightInStr = formData.get('vehicle_weight_in')?.toString();
@@ -185,13 +201,21 @@ export const actions = {
 			}
 
 			// 숫자 변환 (빈 값이면 null로 처리 - 대기중 상태 저장 가능)
-			const weightKg = parseNumericValue(weightKgStr, null);
+			let weightKg = parseNumericValue(weightKgStr, null);
 			const unitPrice = parseNumericValue(unitPriceStr, null);
 			const deductionKg = parseNumericValue(deductionKgStr, 0);
-			const vehicleWeightIn = parseNumericValue(vehicleWeightInStr, null);
-			const vehicleWeightOut = parseNumericValue(vehicleWeightOutStr, null);
+			const vehicleWeightIn = weightMode === 'vehicle'
+				? parseNumericValue(vehicleWeightInStr, null)
+				: null;
+			const vehicleWeightOut = weightMode === 'vehicle'
+				? parseNumericValue(vehicleWeightOutStr, null)
+				: null;
 
-			console.log('🔵 [UPDATE] 파싱된 값:', { weightKgStr, weightKg, unitPriceStr, unitPrice, deductionKgStr, deductionKg });
+			if (weightMode === 'vehicle') {
+				weightKg = calculateVehicleWeight(transactionType, vehicleWeightIn, vehicleWeightOut);
+			}
+
+			console.log('🔵 [UPDATE] 파싱된 값:', { weightMode, weightKgStr, weightKg, unitPriceStr, unitPrice, deductionKgStr, deductionKg });
 
 			// 기본 검증 - 날짜만 필수, 나머지는 상태 관리로 처리
 			if (!incomingDate) {
@@ -202,6 +226,14 @@ export const actions = {
 			if (weightKg !== null && (isNaN(weightKg) || weightKg <= 0)) {
 				console.log('❌ [UPDATE] 중량 검증 실패:', { weightKg });
 				return fail(400, { error: '중량은 0보다 커야 합니다' });
+			}
+
+			if (weightMode === 'vehicle' && vehicleWeightIn !== null && vehicleWeightOut !== null && weightKg === null) {
+				return fail(400, {
+					error: transactionType === 'outgoing'
+						? '출차 중량이 입차 중량보다 커야 합니다.'
+						: '입차 중량이 출차 중량보다 커야 합니다.'
+				});
 			}
 
 			// 단가가 입력된 경우에만 검증 (null은 허용 - 대기중 상태)
@@ -267,17 +299,6 @@ export const actions = {
 			}
 
 			console.log('✅ [UPDATE] 검증 통과');
-
-			// 존재 여부 확인
-			const { data: existing } = await supabase
-				.from('incoming_items')
-				.select('item_name')
-				.eq('id', id)
-				.single();
-
-			if (!existing) {
-				return fail(404, { error: '존재하지 않는 거래 기록입니다' });
-			}
 
 			// 데이터 업데이트
 			// item_id가 온 경우 존재/활성 확인

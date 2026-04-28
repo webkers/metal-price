@@ -1,4 +1,5 @@
 import { error, redirect, fail } from '@sveltejs/kit';
+import { validateItemName } from '$lib/validation/itemName.js';
 
 /** @type {import('./$types').PageServerLoad} */
 export async function load({ locals }) {
@@ -98,7 +99,7 @@ export const actions = {
 
 		try {
 			const formData = await request.formData();
-			const itemName = formData.get('item_name')?.toString().trim();
+			let itemName = formData.get('item_name')?.toString().trim();
 			const description = formData.get('description')?.toString().trim() || null;
 			const composition = formData.get('composition')?.toString();
 			const marginRate = parseFloat(formData.get('margin_rate') || '0');
@@ -110,6 +111,12 @@ export const actions = {
 			if (!itemName) {
 				return fail(400, { error: '상품명을 입력해주세요.' });
 			}
+
+			const itemNameValidation = validateItemName(itemName);
+			if (!itemNameValidation.success) {
+				return fail(400, { error: itemNameValidation.error });
+			}
+			itemName = itemNameValidation.value;
 
 			if (!composition) {
 				return fail(400, { error: '금속 구성을 입력해주세요.' });

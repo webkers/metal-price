@@ -2,6 +2,7 @@
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import { supabase, SupabaseSessionManager } from '$lib/supabase.js';
+	import { validateItemName } from '$lib/validation/itemName.js';
 	import { onMount } from 'svelte';
 	import RatioCalculator from '$lib/components/RatioCalculator.svelte';
 
@@ -145,8 +146,9 @@
 	function validateForm() {
 		const newErrors = {};
 
-		if (!itemName.trim()) {
-			newErrors.itemName = '상품명을 입력해주세요.';
+		const itemNameValidation = validateItemName(itemName);
+		if (!itemNameValidation.success) {
+			newErrors.itemName = itemNameValidation.error;
 		}
 
 		// 마진율 검증
@@ -195,6 +197,9 @@
 		delete errors.submit; // 기존 에러 메시지 제거
 
 		try {
+			const itemNameValidation = validateItemName(itemName);
+			const validatedItemName = itemNameValidation.success ? itemNameValidation.value : itemName.trim();
+
 			// 세션 유효성 검사 및 자동 갱신
 			const sessionValid = await SupabaseSessionManager.ensureValidSession();
 			if (!sessionValid) {
@@ -228,7 +233,7 @@
 					const { data, error } = await supabase
 						.from('items')
 						.insert({
-							item_name: itemName.trim(),
+							item_name: validatedItemName,
 							description: description.trim() || null,
 							image_url: uploadedImageUrl || null,
 							composition,

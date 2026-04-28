@@ -1,5 +1,6 @@
 import { error, redirect, fail } from '@sveltejs/kit';
 import { z } from 'zod';
+import { calculateVehicleWeight } from '$lib/server/incomingItems.js';
 
 // 입력 검증 스키마 (필수 정보를 선택 사항으로 변경 - 상태 관리 기능)
 // 비즈니스 로직 검증(positive, max 등)은 수동 검증에서 처리하므로 Zod는 타입만 검증
@@ -127,7 +128,8 @@ export const actions = {
 			const formData = await request.formData();
 			console.log('🔵 [CREATE ACTION] FormData 수신');
 
-			const transactionType = formData.get('transaction_type')?.toString().trim() || 'incoming';
+			const transactionTypeRaw = formData.get('transaction_type')?.toString().trim();
+			const transactionType = transactionTypeRaw === 'outgoing' ? 'outgoing' : 'incoming';
 			const incomingDate = formData.get('incoming_date')?.toString().trim();
 			const itemName = formData.get('item_name')?.toString().trim();
 			const itemIdStr = formData.get('item_id')?.toString().trim() || null;
@@ -139,6 +141,9 @@ export const actions = {
 			const vendorName = vendorNameRaw && vendorNameRaw.length > 0 ? vendorNameRaw : undefined;
 			const vehicleNumberRaw = formData.get('vehicle_number')?.toString().trim();
 			const vehicleNumber = vehicleNumberRaw && vehicleNumberRaw.length > 0 ? vehicleNumberRaw : null;
+			const weightMode = formData.get('weight_mode')?.toString().trim() === 'vehicle'
+				? 'vehicle'
+				: 'manual';
 
 			// 차량 무게, 감량 문자열 가져오기
 			const vehicleWeightInStr = formData.get('vehicle_weight_in')?.toString();
@@ -157,13 +162,21 @@ export const actions = {
 			}
 
 			// 숫자 변환 (빈 값이면 null로 처리 - 대기중 상태 저장 가능)
-			const weightKg = parseNumericValue(weightKgStr, null);
+			let weightKg = parseNumericValue(weightKgStr, null);
 			const unitPrice = parseNumericValue(unitPriceStr, null);
 			const deductionKg = parseNumericValue(deductionKgStr, 0);
-			const vehicleWeightIn = parseNumericValue(vehicleWeightInStr, null);
-			const vehicleWeightOut = parseNumericValue(vehicleWeightOutStr, null);
+			const vehicleWeightIn = weightMode === 'vehicle'
+				? parseNumericValue(vehicleWeightInStr, null)
+				: null;
+			const vehicleWeightOut = weightMode === 'vehicle'
+				? parseNumericValue(vehicleWeightOutStr, null)
+				: null;
 
-			console.log('🔵 [CREATE ACTION] 파싱된 데이터:', { transactionType, incomingDate, itemName, itemIdStr, weightKgStr, unitPriceStr, deductionKgStr, notes, vehicleWeightIn, vehicleWeightOut });
+			if (weightMode === 'vehicle') {
+				weightKg = calculateVehicleWeight(transactionType, vehicleWeightIn, vehicleWeightOut);
+			}
+
+			console.log('🔵 [CREATE ACTION] 파싱된 데이터:', { transactionType, incomingDate, itemName, itemIdStr, weightMode, weightKgStr, unitPriceStr, deductionKgStr, notes, vehicleWeightIn, vehicleWeightOut });
 			console.log('🔵 [CREATE ACTION] 변환된 숫자:', { weightKg, unitPrice, deductionKg });
 
 			// 기본 검증 - 날짜만 필수, 나머지는 상태 관리로 처리
@@ -174,6 +187,14 @@ export const actions = {
 			// 중량이 입력된 경우에만 검증
 			if (weightKg !== null && (isNaN(weightKg) || weightKg <= 0)) {
 				return fail(400, { error: '중량은 0보다 커야 합니다.' });
+			}
+
+			if (weightMode === 'vehicle' && vehicleWeightIn !== null && vehicleWeightOut !== null && weightKg === null) {
+				return fail(400, {
+					error: transactionType === 'outgoing'
+						? '출차 중량이 입차 중량보다 커야 합니다.'
+						: '입차 중량이 출차 중량보다 커야 합니다.'
+				});
 			}
 
 			// 단가가 입력된 경우에만 검증

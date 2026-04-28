@@ -193,7 +193,9 @@ function buildContractPrompt(bid, winningCompany, template) {
 
 ### 공고 정보
 - 공고명: ${bid.announcement_title}
+- 단지명: ${bid.complex_name || '-'}
 - 공고일: ${bid.announcement_date}
+- 입찰 마감일: ${bid.bid_deadline_date || bid.announcement_date}
 - 지역: ${fullRegion}
 - 구분: ${bid.sale_type === 'full' ? '전체매각' : '부분매각'}
 
@@ -225,6 +227,7 @@ ${template.extracted_text || '(템플릿 텍스트 없음)'}
 1. 위 템플릿을 기반으로 새 계약서를 작성하세요.
 2. 다음 정보를 템플릿에 반영하세요:
    - 계약 대상: ${bid.announcement_title}
+   - 단지명: ${bid.complex_name || '(미입력)'}
    - 계약 금액: ${formattedAmount}원 (일금 ${numberToKorean(winningCompany.bid_amount)}원정)
    - 을(乙) 정보 (contracts 테이블에서 가져옴):
      - 상호: ${template.company_name}

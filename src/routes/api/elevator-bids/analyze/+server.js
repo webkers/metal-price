@@ -97,13 +97,7 @@ export async function POST({ request, locals }) {
 		const { data: historicalBids, error: histError } = await supabase
 			.from('elevator_bids')
 			.select(`
-				id,
-				announcement_title,
-				announcement_date,
-				region_sido,
-				region_sigungu,
-				sale_type,
-				items_info,
+				*,
 				bid_results:elevator_bid_results(rank, company_name, bid_amount)
 			`)
 			.eq('status', 'completed')
@@ -197,6 +191,8 @@ function buildPrompt(currentBid, historicalBids, metalPrices) {
 
 		return {
 			date: bid.announcement_date,
+			deadline: bid.bid_deadline_date,
+			complex_name: bid.complex_name,
 			region: `${bid.region_sido} ${bid.region_sigungu}`,
 			sale_type: bid.sale_type,
 			quantity: qty,
@@ -233,7 +229,9 @@ function buildPrompt(currentBid, historicalBids, metalPrices) {
 
 ## 현재 분석 대상 입찰
 - 공고명: ${currentBid.announcement_title}
+- 단지명: ${currentBid.complex_name || '-'}
 - 공고일: ${currentBid.announcement_date}
+- 입찰 마감일: ${currentBid.bid_deadline_date || currentBid.announcement_date}
 - 지역: ${currentBid.region_sido} ${currentBid.region_sigungu} ${currentBid.region_eupmyeondong || ''}
 - 구분: ${currentBid.sale_type === 'full' ? '전체매각' : '부분매각'}
 - 총대수: ${totalQuantity}대

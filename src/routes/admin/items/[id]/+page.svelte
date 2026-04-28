@@ -2,6 +2,7 @@
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import { supabase } from '$lib/supabase.js';
+	import { validateItemName } from '$lib/validation/itemName.js';
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
 	import RatioCalculator from '$lib/components/RatioCalculator.svelte';
@@ -118,8 +119,9 @@
 	function validateForm() {
 		const newErrors = {};
 
-		if (!itemName.trim()) {
-			newErrors.itemName = '상품명을 입력해주세요.';
+		const itemNameValidation = validateItemName(itemName);
+		if (!itemNameValidation.success) {
+			newErrors.itemName = itemNameValidation.error;
 		}
 
 		// 마진율 검증
@@ -258,8 +260,14 @@
 			// 카테고리 추가
 			formData.set('category_id', selectedCategoryId || '');
 
-			return async ({ update }) => {
+			return async ({ result, update }) => {
 				await update();
+				if (result.type === 'failure') {
+					errors.submit = result.data?.error || '상품 수정에 실패했습니다.';
+					if (result.data?.fieldErrors?.item_name) {
+						errors.itemName = result.data.fieldErrors.item_name;
+					}
+				}
 				isSubmitting = false;
 			};
 		}}

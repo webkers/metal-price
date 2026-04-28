@@ -19,6 +19,7 @@
 	let isSubmitting = $state(false);
 	let actionMessage = $state("");
 	let deleteConfirmId = $state(null);
+	let openActionMenuId = $state(null);
 
 	// 날짜 범위 상태 (서버 기본값 반영)
 	let startDate = $state(data.range?.start || "");
@@ -339,8 +340,22 @@
 		certificateItem = null;
 	}
 
+	function toggleActionMenu(id, event) {
+		event?.stopPropagation();
+		openActionMenuId = openActionMenuId === id ? null : id;
+	}
+
+	function closeActionMenu() {
+		openActionMenuId = null;
+	}
+
+	function handleWindowClick() {
+		closeActionMenu();
+	}
+
 	// 삭제 확인 모달 열기
 	function openDeleteConfirm(id) {
+		closeActionMenu();
 		deleteConfirmId = id;
 	}
 
@@ -402,6 +417,8 @@
 				closeCertificate();
 			} else if (deleteConfirmId) {
 				closeDeleteConfirm();
+			} else if (openActionMenuId) {
+				closeActionMenu();
 			}
 		}
 		// Ctrl/Cmd + K로 검색 포커스
@@ -436,7 +453,7 @@
 	<title>입출고 관리 - Metal Price Admin</title>
 </svelte:head>
 
-<svelte:window onkeydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} onclick={handleWindowClick} />
 
 <div class="max-w-7xl">
 	<!-- Header -->
@@ -937,89 +954,15 @@
 							<td
 								class="px-4 md:px-6 py-4 whitespace-nowrap text-center text-sm"
 							>
-								<div class="flex justify-center gap-1">
-									<!-- 계량확인서 인쇄 버튼 -->
-									<button
-										type="button"
-										class="p-2 text-gray-600 hover:bg-gray-50 rounded-md transition-colors"
-										onclick={() => openCertificate(item)}
-										title="계량확인서"
-										aria-label="계량확인서 인쇄"
-									>
-										<svg
-											xmlns="http://www.w3.org/2000/svg"
-											class="h-5 w-5"
-											viewBox="0 0 20 20"
-											fill="currentColor"
-										>
-											<path
-												fill-rule="evenodd"
-												d="M5 4v3H4a2 2 0 00-2 2v3a2 2 0 002 2h1v2a2 2 0 002 2h6a2 2 0 002-2v-2h1a2 2 0 002-2V9a2 2 0 00-2-2h-1V4a2 2 0 00-2-2H7a2 2 0 00-2 2zm8 0H7v3h6V4zm0 8H7v4h6v-4z"
-												clip-rule="evenodd"
-											/>
-										</svg>
-									</button>
-									<!-- 입/출금 등록 버튼 -->
-									<a
-										href={getCashbookUrl(item)}
-										title={item.transaction_type ===
-										"outgoing"
-											? "입금 등록"
-											: "출금 등록"}
-										aria-label={item.transaction_type ===
-										"outgoing"
-											? "입금 등록"
-											: "출금 등록"}
-									>
+								<div class="relative inline-flex justify-center">
 										<button
 											type="button"
-											class="p-2 rounded-md transition-colors {item.transaction_type ===
-											'outgoing'
-												? 'text-green-600 hover:bg-green-50'
-												: 'text-orange-600 hover:bg-orange-50'}"
-										>
-											{#if item.transaction_type === "outgoing"}
-												<svg
-													xmlns="http://www.w3.org/2000/svg"
-													class="h-5 w-5"
-													viewBox="0 0 20 20"
-													fill="currentColor"
-												>
-													<path
-														d="M4 4a2 2 0 00-2 2v4a2 2 0 002 2V6h10a2 2 0 00-2-2H4z"
-													/>
-													<path
-														fill-rule="evenodd"
-														d="M6 10a2 2 0 012-2h8a2 2 0 012 2v4a2 2 0 01-2 2H8a2 2 0 01-2-2v-4zm5 2a1 1 0 11-2 0 1 1 0 012 0z"
-														clip-rule="evenodd"
-													/>
-												</svg>
-											{:else}
-												<svg
-													xmlns="http://www.w3.org/2000/svg"
-													class="h-5 w-5"
-													viewBox="0 0 20 20"
-													fill="currentColor"
-												>
-													<path
-														fill-rule="evenodd"
-														d="M4 4a2 2 0 00-2 2v4a2 2 0 002 2V6h10a2 2 0 00-2-2H4zm2 6a2 2 0 012-2h8a2 2 0 012 2v4a2 2 0 01-2 2H8a2 2 0 01-2-2v-4zm6 4a2 2 0 100-4 2 2 0 000 4z"
-														clip-rule="evenodd"
-													/>
-												</svg>
-											{/if}
-										</button>
-									</a>
-									<!-- 수정 버튼 -->
-									<a
-										href="/admin/incoming/{item.id}"
-										aria-label="거래 기록 수정"
-									>
-										<button
-											class="p-2 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
-											aria-label="수정"
-											title="수정"
-											type="button"
+											class="inline-flex h-9 w-9 items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors"
+											onclick={(event) =>
+												toggleActionMenu(item.id, event)}
+											aria-label="{item.item_name || '거래'} 작업 메뉴 열기"
+											aria-expanded={openActionMenuId === item.id}
+											aria-haspopup="menu"
 										>
 											<svg
 												xmlns="http://www.w3.org/2000/svg"
@@ -1028,33 +971,125 @@
 												fill="currentColor"
 											>
 												<path
-													d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z"
+													fill-rule="evenodd"
+													d="M6 10a2 2 0 114 0 2 2 0 01-4 0zm5 0a2 2 0 114 0 2 2 0 01-4 0zM1 10a2 2 0 114 0 2 2 0 01-4 0z"
+													clip-rule="evenodd"
 												/>
 											</svg>
 										</button>
-									</a>
-									<!-- 삭제 버튼 -->
-									<button
-										class="p-2 text-red-600 hover:bg-red-50 rounded-md transition-colors"
-										onclick={() =>
-											openDeleteConfirm(item.id)}
-										disabled={isSubmitting}
-										aria-label="삭제"
-										title="삭제"
-									>
-										<svg
-											xmlns="http://www.w3.org/2000/svg"
-											class="h-5 w-5"
-											viewBox="0 0 20 20"
-											fill="currentColor"
-										>
-											<path
-												fill-rule="evenodd"
-												d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z"
-												clip-rule="evenodd"
-											/>
-										</svg>
-									</button>
+
+										{#if openActionMenuId === item.id}
+											<div
+												class="absolute right-0 top-10 z-30 w-48 overflow-hidden rounded-md border border-gray-200 bg-white py-1 text-left shadow-lg"
+												role="menu"
+												aria-label="{item.item_name || '거래'} 작업 메뉴"
+											>
+												<button
+													type="button"
+													class="flex w-full items-center gap-3 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
+													onclick={() => {
+														closeActionMenu();
+														openCertificate(item);
+													}}
+													role="menuitem"
+												>
+													<svg
+														xmlns="http://www.w3.org/2000/svg"
+														class="h-4 w-4 text-gray-500"
+														viewBox="0 0 20 20"
+														fill="currentColor"
+													>
+														<path
+															fill-rule="evenodd"
+															d="M5 4v3H4a2 2 0 00-2 2v3a2 2 0 002 2h1v2a2 2 0 002 2h6a2 2 0 002-2v-2h1a2 2 0 002-2V9a2 2 0 00-2-2h-1V4a2 2 0 00-2-2H7a2 2 0 00-2 2zm8 0H7v3h6V4zm0 8H7v4h6v-4z"
+															clip-rule="evenodd"
+														/>
+													</svg>
+													<span>계량확인서</span>
+												</button>
+
+												<a
+													href={getCashbookUrl(item)}
+													class="flex items-center gap-3 px-3 py-2 text-sm hover:bg-gray-50 {item.transaction_type ===
+													'outgoing'
+														? 'text-green-700'
+														: 'text-orange-700'}"
+													onclick={closeActionMenu}
+													role="menuitem"
+												>
+													<svg
+														xmlns="http://www.w3.org/2000/svg"
+														class="h-4 w-4"
+														viewBox="0 0 20 20"
+														fill="currentColor"
+													>
+														{#if item.transaction_type === "outgoing"}
+															<path
+																d="M4 4a2 2 0 00-2 2v4a2 2 0 002 2V6h10a2 2 0 00-2-2H4z"
+															/>
+															<path
+																fill-rule="evenodd"
+																d="M6 10a2 2 0 012-2h8a2 2 0 012 2v4a2 2 0 01-2 2H8a2 2 0 01-2-2v-4zm5 2a1 1 0 11-2 0 1 1 0 012 0z"
+																clip-rule="evenodd"
+															/>
+														{:else}
+															<path
+																fill-rule="evenodd"
+																d="M4 4a2 2 0 00-2 2v4a2 2 0 002 2V6h10a2 2 0 00-2-2H4zm2 6a2 2 0 012-2h8a2 2 0 012 2v4a2 2 0 01-2 2H8a2 2 0 01-2-2v-4zm6 4a2 2 0 100-4 2 2 0 000 4z"
+																clip-rule="evenodd"
+															/>
+														{/if}
+													</svg>
+													<span
+														>{item.transaction_type === "outgoing"
+															? "입금 등록"
+															: "출금 등록"}</span
+													>
+												</a>
+
+												<a
+													href="/admin/incoming/{item.id}"
+													class="flex items-center gap-3 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50"
+													onclick={closeActionMenu}
+													role="menuitem"
+												>
+													<svg
+														xmlns="http://www.w3.org/2000/svg"
+														class="h-4 w-4"
+														viewBox="0 0 20 20"
+														fill="currentColor"
+													>
+														<path
+															d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z"
+														/>
+													</svg>
+													<span>수정</span>
+												</a>
+
+												<button
+													type="button"
+													class="flex w-full items-center gap-3 px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+													onclick={() =>
+														openDeleteConfirm(item.id)}
+													disabled={isSubmitting}
+													role="menuitem"
+												>
+													<svg
+														xmlns="http://www.w3.org/2000/svg"
+														class="h-4 w-4"
+														viewBox="0 0 20 20"
+														fill="currentColor"
+													>
+														<path
+															fill-rule="evenodd"
+															d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z"
+															clip-rule="evenodd"
+														/>
+													</svg>
+													<span>삭제</span>
+												</button>
+											</div>
+										{/if}
 								</div>
 							</td>
 						</tr>

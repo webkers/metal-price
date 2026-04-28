@@ -1,13 +1,19 @@
 import { redirect, fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import { extractTextFromFile, SUPPORTED_EXTENSIONS } from '$lib/server/documentParser.js';
+import { extractTextFromFile } from '$lib/server/documentParser.js';
+import {
+	getAnnouncementExtension,
+	normalizeAnnouncementExtraction,
+	renderAnnouncementHtmlFromExtraction
+} from '$lib/server/elevatorAnnouncementAnalysis.js';
 
 // 물건정보 스키마
 const ItemInfoSchema = z.object({
 	weight_type: z.enum(['passenger', 'kg']),
 	weight_value: z.number().nonnegative('무게 값은 0 이상이어야 합니다'),
 	floors: z.number().int().nonnegative('층수는 0 이상이어야 합니다'),
-	quantity: z.number().int().positive('대수는 1 이상이어야 합니다')
+	quantity: z.number().int().positive('대수는 1 이상이어야 합니다'),
+	unit_price: z.number().nonnegative('단가는 0 이상이어야 합니다').optional().default(0)
 });
 
 // 낙찰정보 스키마
@@ -22,9 +28,15 @@ const ElevatorBidSchema = z.object({
 	announcement_date: z.string()
 		.min(1, '공고일을 선택해주세요')
 		.regex(/^\d{4}-\d{2}-\d{2}$/, '올바른 날짜 형식이 아닙니다'),
+	bid_deadline_date: z.string()
+		.min(1, '입찰 마감일을 선택해주세요')
+		.regex(/^\d{4}-\d{2}-\d{2}$/, '올바른 날짜 형식이 아닙니다'),
 	announcement_title: z.string()
 		.min(1, '공고명을 입력해주세요')
 		.max(500, '공고명은 500자 이하여야 합니다'),
+	complex_name: z.string()
+		.max(200, '단지명은 200자 이하여야 합니다')
+		.optional(),
 	region_sido: z.string().min(1, '시/도를 선택해주세요'),
 	region_sigungu: z.string().min(1, '시/군/구를 선택해주세요'),
 	region_eupmyeondong: z.string().optional(),
@@ -80,7 +92,10 @@ export const actions = {
 
 			// 기본 필드 파싱
 			const announcementDate = formData.get('announcement_date')?.toString().trim();
+			const bidDeadlineDate = formData.get('bid_deadline_date')?.toString().trim() || announcementDate;
 			const announcementTitle = formData.get('announcement_title')?.toString().trim();
+			const complexNameRaw = formData.get('complex_name')?.toString().trim();
+			const complexName = complexNameRaw && complexNameRaw.length > 0 ? complexNameRaw : undefined;
 			const regionSido = formData.get('region_sido')?.toString().trim();
 			const regionSigungu = formData.get('region_sigungu')?.toString().trim();
 			const regionEupmyeondong = formData.get('region_eupmyeondong')?.toString().trim() || undefined;
@@ -89,10 +104,34 @@ export const actions = {
 			const notesRaw = formData.get('notes')?.toString().trim();
 			const notes = notesRaw && notesRaw.length > 0 ? notesRaw : undefined;
 
-			// 공고문 파일 처리
+			// 공고문 파일/AI 분석 결과 처리
 			let announcementContent = null;
+			let announcementContentHtml = null;
+			let announcementExtractJson = null;
+			let announcementSourceFileName = null;
+			let announcementSourceFileType = null;
+			let announcementAiModel = null;
+			let announcementAiExtractedAt = null;
 			const announcementFile = formData.get('announcement_file');
-			if (announcementFile && announcementFile instanceof File && announcementFile.size > 0) {
+			const analyzedContent = formData.get('announcement_content')?.toString().trim();
+			const analyzedJsonRaw = formData.get('announcement_extract_json')?.toString();
+
+			if (analyzedContent) {
+				announcementContent = analyzedContent;
+				announcementSourceFileName = formData.get('announcement_source_file_name')?.toString().trim() || null;
+				announcementSourceFileType = formData.get('announcement_source_file_type')?.toString().trim() || null;
+				announcementAiModel = formData.get('announcement_ai_model')?.toString().trim() || null;
+				announcementAiExtractedAt = formData.get('announcement_ai_extracted_at')?.toString().trim() || null;
+
+				if (analyzedJsonRaw) {
+					try {
+						announcementExtractJson = normalizeAnnouncementExtraction(JSON.parse(analyzedJsonRaw));
+						announcementContentHtml = renderAnnouncementHtmlFromExtraction(announcementExtractJson);
+					} catch (error) {
+						console.warn('[CREATE ELEVATOR BID] 공고문 AI JSON 파싱 실패:', error.message);
+					}
+				}
+			} else if (announcementFile && announcementFile instanceof File && announcementFile.size > 0) {
 				console.log('🔵 [CREATE ELEVATOR BID] 공고문 파일 업로드:', announcementFile.name, announcementFile.size);
 				const extractResult = await extractTextFromFile(announcementFile);
 				if (!extractResult.success) {
@@ -100,6 +139,8 @@ export const actions = {
 					return fail(400, { error: extractResult.error });
 				}
 				announcementContent = extractResult.content;
+				announcementSourceFileName = announcementFile.name;
+				announcementSourceFileType = getAnnouncementExtension(announcementFile.name);
 				console.log('✅ [CREATE ELEVATOR BID] 공고문 텍스트 추출 완료:', announcementContent.length, '자');
 			}
 
@@ -127,7 +168,9 @@ export const actions = {
 
 			console.log('🔵 [CREATE ELEVATOR BID] 파싱된 데이터:', {
 				announcementDate,
+				bidDeadlineDate,
 				announcementTitle,
+				complexName,
 				regionSido,
 				regionSigungu,
 				saleType,
@@ -139,7 +182,9 @@ export const actions = {
 			// Zod 검증
 			const validation = ElevatorBidSchema.safeParse({
 				announcement_date: announcementDate,
+				bid_deadline_date: bidDeadlineDate,
 				announcement_title: announcementTitle,
+				complex_name: complexName,
 				region_sido: regionSido,
 				region_sigungu: regionSigungu,
 				region_eupmyeondong: regionEupmyeondong,
@@ -167,6 +212,7 @@ export const actions = {
 			// elevator_bids 테이블에 INSERT
 			const insertData = {
 				announcement_date: announcementDate,
+				bid_deadline_date: bidDeadlineDate,
 				announcement_title: announcementTitle,
 				region_sido: regionSido,
 				region_sigungu: regionSigungu,
@@ -179,9 +225,19 @@ export const actions = {
 				updated_by: user.id
 			};
 
+			if (complexName) {
+				insertData.complex_name = complexName;
+			}
+
 			// 공고문 내용이 있으면 추가
 			if (announcementContent) {
 				insertData.announcement_content = announcementContent;
+				insertData.announcement_content_html = announcementContentHtml;
+				insertData.announcement_extract_json = announcementExtractJson || {};
+				insertData.announcement_source_file_name = announcementSourceFileName;
+				insertData.announcement_source_file_type = announcementSourceFileType;
+				insertData.announcement_ai_model = announcementAiModel;
+				insertData.announcement_ai_extracted_at = announcementAiExtractedAt || null;
 			}
 
 			const { data: newBid, error: insertError } = await supabase

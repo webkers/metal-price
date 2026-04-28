@@ -6,7 +6,7 @@
 // pdf-parse는 Vercel 서버리스 환경에서 정적 import 시 실패하므로 동적 import 사용
 
 /** @type {string[]} */
-export const SUPPORTED_EXTENSIONS = ['pdf', 'docx', 'hwp'];
+export const SUPPORTED_EXTENSIONS = ['pdf', 'doc', 'docx', 'hwp'];
 
 /** @type {number} */
 export const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB

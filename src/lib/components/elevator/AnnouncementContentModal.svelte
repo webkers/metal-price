@@ -6,8 +6,18 @@
 	let {
 		show = $bindable(false),
 		content = '',
+		contentHtml = '',
 		title = '공고문 내용'
 	} = $props();
+
+	function escapeHtml(value) {
+		return String(value || '')
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;')
+			.replace(/'/g, '&#39;');
+	}
 
 	// 모달 닫기
 	function closeModal() {
@@ -42,9 +52,9 @@
 						}
 					</style>
 				</head>
-				<body>
-					<h1>${title}</h1>
-					<pre>${content.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
+					<body>
+					<h1>${escapeHtml(title)}</h1>
+					${contentHtml || `<pre>${escapeHtml(content)}</pre>`}
 				</body>
 				</html>
 			`);
@@ -116,7 +126,11 @@
 
 			<!-- 내용 영역 -->
 			<div class="overflow-y-auto max-h-[60vh]">
-				{#if content}
+				{#if contentHtml}
+					<div class="rounded-lg bg-base-100 p-4">
+						{@html contentHtml}
+					</div>
+				{:else if content}
 					<pre class="whitespace-pre-wrap break-words text-sm leading-relaxed bg-base-200 p-4 rounded-lg font-mono">{content}</pre>
 				{:else}
 					<div class="text-center py-8 text-gray-400">
@@ -130,6 +144,6 @@
 				<button class="btn" onclick={closeModal}>닫기</button>
 			</div>
 		</div>
-		<div class="modal-backdrop" onclick={closeModal}></div>
+		<button type="button" class="modal-backdrop" onclick={closeModal} aria-label="공고문 모달 닫기"></button>
 	</div>
 {/if}

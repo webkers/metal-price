@@ -5,6 +5,7 @@ import {
 	linkAiAnalysisToIncomingItem,
 	normalizeIncomingPayload,
 	parseIncomingFormData,
+	recordIncomingPriceFeedback,
 	validateIncomingInput
 } from '$lib/server/incomingItems.js';
 
@@ -214,6 +215,7 @@ async function validateAndSave({ supabase, userId, input, id = null }) {
 	}
 
 	await linkAiAnalysisToIncomingItem(supabase, input.ai_analysis_id, data.id);
+	await recordIncomingPriceFeedback(supabase, input.ai_analysis_id, data, userId);
 
 	return { ok: true, record: data };
 }

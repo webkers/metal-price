@@ -1,13 +1,15 @@
 import { redirect, fail, error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { extractTextFromFile, SUPPORTED_EXTENSIONS } from '$lib/server/documentParser.js';
+import { extractTextFromFile } from '$lib/server/documentParser.js';
+import { getAnnouncementExtension } from '$lib/server/elevatorAnnouncementAnalysis.js';
 
 // 물건정보 스키마
 const ItemInfoSchema = z.object({
 	weight_type: z.enum(['passenger', 'kg']),
 	weight_value: z.number().nonnegative('무게 값은 0 이상이어야 합니다'),
 	floors: z.number().int().nonnegative('층수는 0 이상이어야 합니다'),
-	quantity: z.number().int().positive('대수는 1 이상이어야 합니다')
+	quantity: z.number().int().positive('대수는 1 이상이어야 합니다'),
+	unit_price: z.number().nonnegative('단가는 0 이상이어야 합니다').optional().default(0)
 });
 
 // 낙찰정보 스키마
@@ -22,9 +24,15 @@ const ElevatorBidSchema = z.object({
 	announcement_date: z.string()
 		.min(1, '공고일을 선택해주세요')
 		.regex(/^\d{4}-\d{2}-\d{2}$/, '올바른 날짜 형식이 아닙니다'),
+	bid_deadline_date: z.string()
+		.min(1, '입찰 마감일을 선택해주세요')
+		.regex(/^\d{4}-\d{2}-\d{2}$/, '올바른 날짜 형식이 아닙니다'),
 	announcement_title: z.string()
 		.min(1, '공고명을 입력해주세요')
 		.max(500, '공고명은 500자 이하여야 합니다'),
+	complex_name: z.string()
+		.max(200, '단지명은 200자 이하여야 합니다')
+		.optional(),
 	region_sido: z.string().min(1, '시/도를 선택해주세요'),
 	region_sigungu: z.string().min(1, '시/군/구를 선택해주세요'),
 	region_eupmyeondong: z.string().optional(),
@@ -55,24 +63,46 @@ export async function load({ locals, params }) {
 		throw error(404, '잘못된 ID 형식입니다.');
 	}
 
-	// 입찰 데이터 조회
-	const { data: bid, error: fetchError } = await supabase
-		.from('elevator_bids')
-		.select(`
-			*,
-			bid_results:elevator_bid_results(*)
-		`)
-		.eq('id', id)
-		.single();
+	// 입찰 데이터 + 산출 내역서 템플릿 + 생성된 산출 내역서 병렬 조회
+	const [bidRes, templatesRes, generatedRes] = await Promise.all([
+		supabase
+			.from('elevator_bids')
+			.select(`*, bid_results:elevator_bid_results(*)`)
+			.eq('id', id)
+			.single(),
+		supabase
+			.from('estimate_statements')
+			.select('id, title, company_name, document_date, source_file_type')
+			.eq('is_active', true)
+			.eq('status', 'active')
+			.order('created_at', { ascending: false }),
+		supabase
+			.from('generated_estimates')
+			.select('id, title, template_title, ai_warnings, analysis_model, created_at')
+			.eq('bid_id', id)
+			.eq('is_active', true)
+			.order('created_at', { ascending: false })
+	]);
 
-	if (fetchError || !bid) {
-		console.error('입찰 조회 실패:', fetchError);
+	if (bidRes.error || !bidRes.data) {
+		console.error('입찰 조회 실패:', bidRes.error);
 		throw error(404, '입찰 기록을 찾을 수 없습니다.');
 	}
+	const bid = bidRes.data;
 
 	// bid_results를 rank 순으로 정렬
 	if (bid.bid_results) {
 		bid.bid_results.sort((a, b) => a.rank - b.rank);
+	}
+
+	// estimate_statements 테이블이 아직 없는 환경 등에서도 안전하게 처리
+	const estimateTemplates = templatesRes.error ? [] : (templatesRes.data || []);
+	const generatedEstimates = generatedRes.error ? [] : (generatedRes.data || []);
+	if (templatesRes.error) {
+		console.warn('산출 내역서 템플릿 조회 경고:', templatesRes.error?.message);
+	}
+	if (generatedRes.error) {
+		console.warn('생성된 산출 내역서 조회 경고:', generatedRes.error?.message);
 	}
 
 	return {
@@ -80,7 +110,9 @@ export async function load({ locals, params }) {
 			title: `입찰 수정 - ${bid.announcement_title} - Metal Price Admin`,
 			description: '엘리베이터 매입 입찰 기록을 수정합니다.'
 		},
-		bid
+		bid,
+		estimateTemplates,
+		generatedEstimates
 	};
 }
 
@@ -108,7 +140,10 @@ export const actions = {
 
 			// 기본 필드 파싱
 			const announcementDate = formData.get('announcement_date')?.toString().trim();
+			const bidDeadlineDate = formData.get('bid_deadline_date')?.toString().trim() || announcementDate;
 			const announcementTitle = formData.get('announcement_title')?.toString().trim();
+			const complexNameRaw = formData.get('complex_name')?.toString().trim();
+			const complexName = complexNameRaw && complexNameRaw.length > 0 ? complexNameRaw : undefined;
 			const regionSido = formData.get('region_sido')?.toString().trim();
 			const regionSigungu = formData.get('region_sigungu')?.toString().trim();
 			const regionEupmyeondong = formData.get('region_eupmyeondong')?.toString().trim() || undefined;
@@ -119,12 +154,21 @@ export const actions = {
 
 			// 공고문 파일 처리
 			let announcementContent = undefined;
+			let announcementMetaUpdate = null;
 			const announcementFile = formData.get('announcement_file');
 			const clearAnnouncement = formData.get('clear_announcement') === 'true';
 
 			if (clearAnnouncement) {
 				// 공고문 내용 삭제 요청
 				announcementContent = null;
+				announcementMetaUpdate = {
+					announcement_content_html: null,
+					announcement_extract_json: {},
+					announcement_source_file_name: null,
+					announcement_source_file_type: null,
+					announcement_ai_model: null,
+					announcement_ai_extracted_at: null
+				};
 			} else if (announcementFile && announcementFile instanceof File && announcementFile.size > 0) {
 				console.log('🔵 [UPDATE ELEVATOR BID] 공고문 파일 업로드:', announcementFile.name, announcementFile.size);
 				const extractResult = await extractTextFromFile(announcementFile);
@@ -133,6 +177,14 @@ export const actions = {
 					return fail(400, { error: extractResult.error });
 				}
 				announcementContent = extractResult.content;
+				announcementMetaUpdate = {
+					announcement_content_html: null,
+					announcement_extract_json: {},
+					announcement_source_file_name: announcementFile.name,
+					announcement_source_file_type: getAnnouncementExtension(announcementFile.name),
+					announcement_ai_model: null,
+					announcement_ai_extracted_at: null
+				};
 				console.log('✅ [UPDATE ELEVATOR BID] 공고문 텍스트 추출 완료:', announcementContent.length, '자');
 			}
 
@@ -161,7 +213,9 @@ export const actions = {
 			// Zod 검증
 			const validation = ElevatorBidSchema.safeParse({
 				announcement_date: announcementDate,
+				bid_deadline_date: bidDeadlineDate,
 				announcement_title: announcementTitle,
+				complex_name: complexName,
 				region_sido: regionSido,
 				region_sigungu: regionSigungu,
 				region_eupmyeondong: regionEupmyeondong,
@@ -187,7 +241,9 @@ export const actions = {
 			// elevator_bids 테이블 UPDATE
 			const updateData = {
 				announcement_date: announcementDate,
+				bid_deadline_date: bidDeadlineDate,
 				announcement_title: announcementTitle,
+				complex_name: complexName || null,
 				region_sido: regionSido,
 				region_sigungu: regionSigungu,
 				region_eupmyeondong: regionEupmyeondong,
@@ -201,6 +257,7 @@ export const actions = {
 			// 공고문 내용 업데이트 (undefined가 아닐 때만)
 			if (announcementContent !== undefined) {
 				updateData.announcement_content = announcementContent;
+				Object.assign(updateData, announcementMetaUpdate || {});
 			}
 
 			const { error: updateError } = await supabase
