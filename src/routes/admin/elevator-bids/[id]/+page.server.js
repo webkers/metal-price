@@ -1,7 +1,15 @@
 import { redirect, fail, error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { extractTextFromFile } from '$lib/server/documentParser.js';
-import { getAnnouncementExtension } from '$lib/server/elevatorAnnouncementAnalysis.js';
+import {
+	extractBidFormFromFile,
+	getAnnouncementExtension,
+	normalizeAnnouncementExtraction,
+	normalizeBidFormExtraction,
+	renderAnnouncementHtmlFromExtraction,
+	renderBidFormHtmlFromBidForm,
+	renderBidFormHtmlFromExtraction
+} from '$lib/server/elevatorAnnouncementAnalysis.js';
 
 // 물건정보 스키마
 const ItemInfoSchema = z.object({
@@ -63,8 +71,8 @@ export async function load({ locals, params }) {
 		throw error(404, '잘못된 ID 형식입니다.');
 	}
 
-	// 입찰 데이터 + 산출 내역서 템플릿 + 생성된 산출 내역서 병렬 조회
-	const [bidRes, templatesRes, generatedRes] = await Promise.all([
+	// 입찰 데이터 + 산출 내역서 템플릿 + 생성 이력 병렬 조회
+	const [bidRes, templatesRes, generatedRes, generatedBidFormsRes] = await Promise.all([
 		supabase
 			.from('elevator_bids')
 			.select(`*, bid_results:elevator_bid_results(*)`)
@@ -81,6 +89,12 @@ export async function load({ locals, params }) {
 			.select('id, title, template_title, ai_warnings, analysis_model, created_at')
 			.eq('bid_id', id)
 			.eq('is_active', true)
+			.order('created_at', { ascending: false }),
+		supabase
+			.from('generated_bid_forms')
+			.select('id, title, template_title, template_source_label, ai_warnings, analysis_model, winning_rank, company_name, bid_amount, created_at')
+			.eq('bid_id', id)
+			.eq('is_active', true)
 			.order('created_at', { ascending: false })
 	]);
 
@@ -95,14 +109,24 @@ export async function load({ locals, params }) {
 		bid.bid_results.sort((a, b) => a.rank - b.rank);
 	}
 
+	const normalizedBidForm = normalizeBidFormExtraction(bid.bid_form_extract_json);
+	if (normalizedBidForm.detected) {
+		bid.bid_form_extract_json = normalizedBidForm;
+		bid.bid_form_html = renderBidFormHtmlFromBidForm(normalizedBidForm);
+	}
+
 	// estimate_statements 테이블이 아직 없는 환경 등에서도 안전하게 처리
 	const estimateTemplates = templatesRes.error ? [] : (templatesRes.data || []);
 	const generatedEstimates = generatedRes.error ? [] : (generatedRes.data || []);
+	const generatedBidForms = generatedBidFormsRes.error ? [] : (generatedBidFormsRes.data || []);
 	if (templatesRes.error) {
 		console.warn('산출 내역서 템플릿 조회 경고:', templatesRes.error?.message);
 	}
 	if (generatedRes.error) {
 		console.warn('생성된 산출 내역서 조회 경고:', generatedRes.error?.message);
+	}
+	if (generatedBidFormsRes.error) {
+		console.warn('생성된 입찰서 조회 경고:', generatedBidFormsRes.error?.message);
 	}
 
 	return {
@@ -112,7 +136,8 @@ export async function load({ locals, params }) {
 		},
 		bid,
 		estimateTemplates,
-		generatedEstimates
+		generatedEstimates,
+		generatedBidForms
 	};
 }
 
@@ -155,7 +180,11 @@ export const actions = {
 			// 공고문 파일 처리
 			let announcementContent = undefined;
 			let announcementMetaUpdate = null;
+			let bidFormTemplateUpdate = null;
 			const announcementFile = formData.get('announcement_file');
+			const analyzedContent = formData.get('announcement_content')?.toString().trim();
+			const analyzedJsonRaw = formData.get('announcement_extract_json')?.toString();
+			const analyzedBidFormJsonRaw = formData.get('bid_form_extract_json')?.toString();
 			const clearAnnouncement = formData.get('clear_announcement') === 'true';
 
 			if (clearAnnouncement) {
@@ -167,7 +196,57 @@ export const actions = {
 					announcement_source_file_name: null,
 					announcement_source_file_type: null,
 					announcement_ai_model: null,
-					announcement_ai_extracted_at: null
+					announcement_ai_extracted_at: null,
+					bid_form_html: null,
+					bid_form_extract_json: {},
+					bid_form_ai_model: null,
+					bid_form_extracted_at: null
+				};
+			} else if (analyzedContent) {
+				announcementContent = analyzedContent;
+				const sourceFileName = formData.get('announcement_source_file_name')?.toString().trim() || null;
+				const sourceFileType = formData.get('announcement_source_file_type')?.toString().trim() || null;
+				const aiModel = formData.get('announcement_ai_model')?.toString().trim() || null;
+				const aiExtractedAt = formData.get('announcement_ai_extracted_at')?.toString().trim() || null;
+				let announcementExtractJson = {};
+				let announcementContentHtml = null;
+				let bidFormHtml = null;
+				let bidFormExtractJson = null;
+
+				if (analyzedJsonRaw) {
+					try {
+						announcementExtractJson = normalizeAnnouncementExtraction(JSON.parse(analyzedJsonRaw));
+						announcementContentHtml = renderAnnouncementHtmlFromExtraction(announcementExtractJson);
+						bidFormHtml = renderBidFormHtmlFromExtraction(announcementExtractJson, announcementContent);
+						bidFormExtractJson = announcementExtractJson.bid_form?.detected ? announcementExtractJson.bid_form : null;
+					} catch (error) {
+						console.warn('[UPDATE ELEVATOR BID] 공고문 AI JSON 파싱 실패:', error.message);
+					}
+				}
+
+				if (!bidFormExtractJson && analyzedBidFormJsonRaw) {
+					try {
+						const bidForm = normalizeBidFormExtraction(JSON.parse(analyzedBidFormJsonRaw));
+						if (bidForm.detected) {
+							bidFormExtractJson = bidForm;
+							bidFormHtml = renderBidFormHtmlFromBidForm(bidForm);
+						}
+					} catch (error) {
+						console.warn('[UPDATE ELEVATOR BID] 입찰서 양식 JSON 파싱 실패:', error.message);
+					}
+				}
+
+				announcementMetaUpdate = {
+					announcement_content_html: announcementContentHtml,
+					announcement_extract_json: announcementExtractJson,
+					announcement_source_file_name: sourceFileName,
+					announcement_source_file_type: sourceFileType,
+					announcement_ai_model: aiModel,
+					announcement_ai_extracted_at: aiExtractedAt || null,
+					bid_form_html: bidFormHtml,
+					bid_form_extract_json: bidFormExtractJson || {},
+					bid_form_ai_model: bidFormHtml ? aiModel : null,
+					bid_form_extracted_at: bidFormHtml ? (aiExtractedAt || null) : null
 				};
 			} else if (announcementFile && announcementFile instanceof File && announcementFile.size > 0) {
 				console.log('🔵 [UPDATE ELEVATOR BID] 공고문 파일 업로드:', announcementFile.name, announcementFile.size);
@@ -177,15 +256,32 @@ export const actions = {
 					return fail(400, { error: extractResult.error });
 				}
 				announcementContent = extractResult.content;
+				const fallbackBidForm = await extractBidFormFromFile(announcementFile, announcementContent);
 				announcementMetaUpdate = {
 					announcement_content_html: null,
 					announcement_extract_json: {},
 					announcement_source_file_name: announcementFile.name,
 					announcement_source_file_type: getAnnouncementExtension(announcementFile.name),
 					announcement_ai_model: null,
-					announcement_ai_extracted_at: null
+					announcement_ai_extracted_at: null,
+					bid_form_html: renderBidFormHtmlFromBidForm(fallbackBidForm),
+					bid_form_extract_json: fallbackBidForm.detected ? fallbackBidForm : {},
+					bid_form_ai_model: null,
+					bid_form_extracted_at: null
 				};
 				console.log('✅ [UPDATE ELEVATOR BID] 공고문 텍스트 추출 완료:', announcementContent.length, '자');
+			} else if (analyzedBidFormJsonRaw) {
+				try {
+					const bidForm = normalizeBidFormExtraction(JSON.parse(analyzedBidFormJsonRaw));
+					if (bidForm.detected) {
+						bidFormTemplateUpdate = {
+							bid_form_html: renderBidFormHtmlFromBidForm(bidForm),
+							bid_form_extract_json: bidForm
+						};
+					}
+				} catch (error) {
+					console.warn('[UPDATE ELEVATOR BID] 입찰서 양식 JSON 파싱 실패:', error.message);
+				}
 			}
 
 			// JSONB 필드 파싱
@@ -258,6 +354,8 @@ export const actions = {
 			if (announcementContent !== undefined) {
 				updateData.announcement_content = announcementContent;
 				Object.assign(updateData, announcementMetaUpdate || {});
+			} else if (bidFormTemplateUpdate) {
+				Object.assign(updateData, bidFormTemplateUpdate);
 			}
 
 			const { error: updateError } = await supabase

@@ -2,9 +2,13 @@ import { redirect, fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { extractTextFromFile } from '$lib/server/documentParser.js';
 import {
+	extractBidFormFromFile,
 	getAnnouncementExtension,
 	normalizeAnnouncementExtraction,
-	renderAnnouncementHtmlFromExtraction
+	normalizeBidFormExtraction,
+	renderAnnouncementHtmlFromExtraction,
+	renderBidFormHtmlFromBidForm,
+	renderBidFormHtmlFromExtraction
 } from '$lib/server/elevatorAnnouncementAnalysis.js';
 
 // 물건정보 스키마
@@ -112,9 +116,12 @@ export const actions = {
 			let announcementSourceFileType = null;
 			let announcementAiModel = null;
 			let announcementAiExtractedAt = null;
+			let bidFormHtml = null;
+			let bidFormExtractJson = null;
 			const announcementFile = formData.get('announcement_file');
 			const analyzedContent = formData.get('announcement_content')?.toString().trim();
 			const analyzedJsonRaw = formData.get('announcement_extract_json')?.toString();
+			const analyzedBidFormJsonRaw = formData.get('bid_form_extract_json')?.toString();
 
 			if (analyzedContent) {
 				announcementContent = analyzedContent;
@@ -127,8 +134,22 @@ export const actions = {
 					try {
 						announcementExtractJson = normalizeAnnouncementExtraction(JSON.parse(analyzedJsonRaw));
 						announcementContentHtml = renderAnnouncementHtmlFromExtraction(announcementExtractJson);
+						bidFormHtml = renderBidFormHtmlFromExtraction(announcementExtractJson, announcementContent);
+						bidFormExtractJson = announcementExtractJson.bid_form?.detected ? announcementExtractJson.bid_form : null;
 					} catch (error) {
 						console.warn('[CREATE ELEVATOR BID] 공고문 AI JSON 파싱 실패:', error.message);
+					}
+				}
+
+				if (!bidFormExtractJson && analyzedBidFormJsonRaw) {
+					try {
+						const bidForm = normalizeBidFormExtraction(JSON.parse(analyzedBidFormJsonRaw));
+						if (bidForm.detected) {
+							bidFormExtractJson = bidForm;
+							bidFormHtml = renderBidFormHtmlFromBidForm(bidForm);
+						}
+					} catch (error) {
+						console.warn('[CREATE ELEVATOR BID] 입찰서 양식 JSON 파싱 실패:', error.message);
 					}
 				}
 			} else if (announcementFile && announcementFile instanceof File && announcementFile.size > 0) {
@@ -141,6 +162,11 @@ export const actions = {
 				announcementContent = extractResult.content;
 				announcementSourceFileName = announcementFile.name;
 				announcementSourceFileType = getAnnouncementExtension(announcementFile.name);
+				const fallbackBidForm = await extractBidFormFromFile(announcementFile, announcementContent);
+				if (fallbackBidForm.detected) {
+					bidFormExtractJson = fallbackBidForm;
+					bidFormHtml = renderBidFormHtmlFromBidForm(fallbackBidForm);
+				}
 				console.log('✅ [CREATE ELEVATOR BID] 공고문 텍스트 추출 완료:', announcementContent.length, '자');
 			}
 
@@ -238,6 +264,10 @@ export const actions = {
 				insertData.announcement_source_file_type = announcementSourceFileType;
 				insertData.announcement_ai_model = announcementAiModel;
 				insertData.announcement_ai_extracted_at = announcementAiExtractedAt || null;
+				insertData.bid_form_html = bidFormHtml;
+				insertData.bid_form_extract_json = bidFormExtractJson || {};
+				insertData.bid_form_ai_model = bidFormHtml ? announcementAiModel : null;
+				insertData.bid_form_extracted_at = bidFormHtml ? (announcementAiExtractedAt || null) : null;
 			}
 
 			const { data: newBid, error: insertError } = await supabase

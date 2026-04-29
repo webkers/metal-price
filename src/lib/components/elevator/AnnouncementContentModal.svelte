@@ -50,6 +50,25 @@
 						@media print {
 							body { padding: 0; }
 						}
+						.bid-form-faithful {
+							margin: 0 auto;
+							color: #000;
+							white-space: normal;
+						}
+						.bid-form-faithful table {
+							border-collapse: collapse;
+							table-layout: fixed;
+						}
+						.bid-form-faithful th,
+						.bid-form-faithful td {
+							border: 1px solid #000;
+							vertical-align: middle;
+							white-space: pre-wrap;
+							font-weight: 400;
+						}
+						.bid-form-faithful th {
+							font-weight: 700;
+						}
 					</style>
 				</head>
 					<body>
@@ -67,7 +86,7 @@
 	let copied = $state(false);
 	async function handleCopy() {
 		try {
-			await navigator.clipboard.writeText(content);
+			await navigator.clipboard.writeText(content || contentHtml);
 			copied = true;
 			setTimeout(() => {
 				copied = false;
@@ -80,7 +99,7 @@
 
 {#if show}
 	<div class="modal modal-open">
-		<div class="modal-box max-w-4xl max-h-[85vh]">
+		<div class="modal-box max-w-5xl max-h-[85vh]">
 			<!-- 헤더 -->
 			<div class="flex items-center justify-between mb-4 sticky top-0 bg-base-100 z-10 pb-2 border-b">
 				<h3 class="font-bold text-lg flex items-center gap-2">
@@ -127,7 +146,7 @@
 			<!-- 내용 영역 -->
 			<div class="overflow-y-auto max-h-[60vh]">
 				{#if contentHtml}
-					<div class="rounded-lg bg-base-100 p-4">
+					<div class="bid-form-preview-shell overflow-x-auto bg-base-100 p-2">
 						{@html contentHtml}
 					</div>
 				{:else if content}
@@ -147,3 +166,27 @@
 		<button type="button" class="modal-backdrop" onclick={closeModal} aria-label="공고문 모달 닫기"></button>
 	</div>
 {/if}
+
+<style>
+	:global(.bid-form-faithful) {
+		color: #000;
+		white-space: normal;
+	}
+
+	:global(.bid-form-faithful table) {
+		border-collapse: collapse;
+		table-layout: fixed;
+	}
+
+	:global(.bid-form-faithful th),
+	:global(.bid-form-faithful td) {
+		border: 1px solid #000;
+		vertical-align: middle;
+		white-space: pre-wrap;
+		font-weight: 400;
+	}
+
+	:global(.bid-form-faithful th) {
+		font-weight: 700;
+	}
+</style>

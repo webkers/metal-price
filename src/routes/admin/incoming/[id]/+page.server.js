@@ -112,11 +112,22 @@ export async function load({ locals, params }) {
 
 		const typeLabel = item.transaction_type === 'outgoing' ? '출고' : '입고';
 
+		let linkedItem = null;
+		if (item.item_id) {
+			const { data: linked } = await supabase
+				.from('items')
+				.select('id, item_name, image_url, is_active')
+				.eq('id', item.item_id)
+				.single();
+			linkedItem = linked || null;
+		}
+
 		return {
 			item,
 			items: items || [],
 			prices: prices || [],
 			vendorNames,
+			linkedItem,
 			meta: {
 				title: `${typeLabel} 수정: ${item.item_name} - Metal Price Admin`,
 				description: `${item.item_name} ${typeLabel} 기록을 수정합니다.`

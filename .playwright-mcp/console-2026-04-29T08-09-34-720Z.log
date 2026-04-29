@@ -1,0 +1,2 @@
+[ 3308102ms] [LOG] 🔄 [AUTH_STORE] Auth 상태 변경: INITIAL_SESSION no user @ http://localhost:5173/src/lib/stores/auth.js:64
+[ 3343804ms] [ERROR] Failed to load resource: the server responded with a status of 400 (Bad Request) @ http://localhost:5173/api/elevator-bids/92cbc325-f5b0-4602-a8a8-10a454a9cc1a/generate-bid-form:0

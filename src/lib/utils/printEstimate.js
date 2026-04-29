@@ -189,6 +189,82 @@ ${overlayHtml}
 	}, 5000);
 }
 
+/**
+ * 입찰서 양식 HTML을 새 창에서 인쇄한다.
+ * bid_form renderer가 이미 A4 크기/여백/표 스타일을 inline style로 갖고 있으므로
+ * 추가 wrapper padding을 넣지 않고 그대로 출력한다.
+ */
+export function printBidFormInNewWindow({ html, title = '입찰서' }) {
+	if (typeof window === 'undefined' || !html) return;
+
+	const printWin = window.open('', '_blank', 'width=900,height=1100');
+	if (!printWin) {
+		alert('팝업이 차단되었습니다. 브라우저 팝업 차단을 해제하고 다시 시도해주세요.');
+		return;
+	}
+
+	const docHtml = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(title)}</title>
+<style>
+@page { size: A4 portrait; margin: 0; }
+html, body { margin: 0; padding: 0; background: #fff; }
+body {
+	font-family: 'Batang', 'BatangChe', 'Noto Serif KR', 'Malgun Gothic', serif;
+	color: #111;
+	-webkit-font-smoothing: antialiased;
+}
+.bid-form-print-root {
+	width: 210mm;
+	min-height: 297mm;
+	margin: 0 auto;
+	background: #fff;
+}
+.bid-form-print-root .bid-form-faithful {
+	margin: 0 auto !important;
+	box-shadow: none !important;
+}
+* {
+	-webkit-print-color-adjust: exact !important;
+	print-color-adjust: exact !important;
+	color-adjust: exact !important;
+}
+</style>
+</head>
+<body>
+<div class="bid-form-print-root">
+${html}
+</div>
+</body>
+</html>`;
+
+	try {
+		printWin.document.open();
+		printWin.document.write(docHtml);
+		printWin.document.close();
+	} catch (err) {
+		console.error('[printBidForm] document write failed:', err);
+		printWin.close();
+		return;
+	}
+
+	setTimeout(() => {
+		try {
+			printWin.focus();
+			printWin.print();
+		} catch (err) {
+			console.error('[printBidForm] print failed:', err);
+		}
+		const closeWin = () => {
+			try { printWin.close(); } catch (_) {}
+		};
+		try { printWin.addEventListener('afterprint', closeWin); } catch (_) {}
+		setTimeout(closeWin, 30000);
+	}, 200);
+}
+
 function escapeHtml(v) {
 	return String(v ?? '')
 		.replace(/&/g, '&amp;')

@@ -7,6 +7,8 @@
 	let item = $state(data.item);
 	let items = $state(data.items || []);
 	let prices = $state(data.prices || []);
+	let linkedItem = $state(data.linkedItem || null);
+	let showImagePreview = $state(false);
 
 	// 거래 유형 관련
 	let transactionType = $derived(item.transaction_type || "incoming");
@@ -19,6 +21,13 @@
 	let incomingDate = $state(item.incoming_date);
 	let itemName = $state(item.item_name || "");
 	let selectedItemId = $state(item.item_id || null);
+	let connectedItem = $derived.by(() => {
+		if (!selectedItemId) return null;
+		const fromList = items.find((it) => it.id === selectedItemId);
+		if (fromList) return fromList;
+		if (linkedItem && linkedItem.id === selectedItemId) return linkedItem;
+		return null;
+	});
 	let weightKg = $state(item.weight_kg?.toString() || "");
 	let deductionKg = $state((item.deduction_kg || 0).toString());
 	let unitPrice = $state(item.unit_price?.toString() || "");
@@ -386,6 +395,10 @@
 		if (event.key === "Escape" && showDeleteConfirm) {
 			showDeleteConfirm = false;
 		}
+		// ESC로 이미지 미리보기 닫기
+		if (event.key === "Escape" && showImagePreview) {
+			showImagePreview = false;
+		}
 		// Ctrl/Cmd + S로 저장
 		if ((event.ctrlKey || event.metaKey) && event.key === "s") {
 			event.preventDefault();
@@ -695,6 +708,31 @@
 					{/if}
 				</div>
 
+				<!-- 거래처 -->
+				<div>
+					<label
+						for="vendorName"
+						class="block text-sm font-medium notion-text-secondary mb-2"
+					>
+						거래처 (선택)
+					</label>
+					<input
+						type="text"
+						id="vendorName"
+						list="vendor-options"
+						bind:value={vendorName}
+						placeholder="예: 00자원, 00상사"
+						class="w-full px-4 py-2.5 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
+					/>
+					<datalist id="vendor-options">
+						{#if data.vendorNames}
+							{#each data.vendorNames as name}
+								<option value={name}></option>
+							{/each}
+						{/if}
+					</datalist>
+				</div>
+
 				<!-- 상품명 -->
 				<div>
 					<label
@@ -765,29 +803,45 @@
 					</button>
 				</div>
 
-				<!-- 거래처 -->
+				<!-- 선택된 상품 -->
 				<div>
-					<label
-						for="vendorName"
-						class="block text-sm font-medium notion-text-secondary mb-2"
-					>
-						거래처 (선택)
-					</label>
-					<input
-						type="text"
-						id="vendorName"
-						list="vendor-options"
-						bind:value={vendorName}
-						placeholder="예: 00자원, 00상사"
-						class="w-full px-4 py-2.5 border notion-border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
-					/>
-					<datalist id="vendor-options">
-						{#if data.vendorNames}
-							{#each data.vendorNames as name}
-								<option value={name}></option>
-							{/each}
-						{/if}
-					</datalist>
+					<div class="block text-sm font-medium notion-text-secondary mb-2">
+						선택된 상품
+					</div>
+					{#if connectedItem}
+						<div class="flex items-center gap-3 p-3 border notion-border rounded-md bg-gray-50 min-h-[68px]">
+							{#if connectedItem.image_url}
+								<button
+									type="button"
+									onclick={() => (showImagePreview = true)}
+									class="flex-shrink-0 w-16 h-16 rounded overflow-hidden border notion-border bg-white hover:ring-2 hover:ring-green-400 focus:outline-none focus:ring-2 focus:ring-green-500"
+									aria-label="상품 사진 크게 보기"
+								>
+									<img
+										src={connectedItem.image_url}
+										alt={connectedItem.item_name}
+										class="w-full h-full object-cover"
+									/>
+								</button>
+							{:else}
+								<div class="flex-shrink-0 w-16 h-16 rounded border notion-border bg-white flex items-center justify-center text-gray-300 text-xs">
+									사진 없음
+								</div>
+							{/if}
+							<div class="min-w-0 flex-1">
+								<div class="text-sm font-medium notion-text-primary truncate">
+									{connectedItem.item_name}
+								</div>
+								{#if connectedItem.is_active === false}
+									<div class="text-xs text-amber-600 mt-0.5">비활성 상품</div>
+								{/if}
+							</div>
+						</div>
+					{:else}
+						<div class="flex items-center px-3 py-3 border notion-border border-dashed rounded-md text-sm notion-text-tertiary min-h-[68px]">
+							연결된 상품 없음 — "상품 변경"으로 선택하세요.
+						</div>
+					{/if}
 				</div>
 
 				<IncomingWeightSection
@@ -1188,6 +1242,40 @@
 			</div>
 		</div>
 	</form>
+
+	{#if showImagePreview && connectedItem?.image_url}
+		<div
+			class="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50"
+			role="dialog"
+			aria-modal="true"
+			aria-label="상품 사진 확대"
+		>
+			<button
+				type="button"
+				class="absolute inset-0 w-full h-full cursor-zoom-out"
+				aria-label="닫기"
+				onclick={() => (showImagePreview = false)}
+			></button>
+			<div class="relative z-10 max-w-4xl max-h-[90vh] flex flex-col items-center gap-3">
+				<img
+					src={connectedItem.image_url}
+					alt={connectedItem.item_name}
+					class="max-w-full max-h-[80vh] object-contain rounded shadow-2xl bg-white"
+				/>
+				<div class="text-white text-sm font-medium">{connectedItem.item_name}</div>
+				<button
+					type="button"
+					class="absolute top-2 right-2 w-9 h-9 rounded-full bg-white/90 hover:bg-white flex items-center justify-center text-gray-700"
+					onclick={() => (showImagePreview = false)}
+					aria-label="닫기"
+				>
+					<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+					</svg>
+				</button>
+			</div>
+		</div>
+	{/if}
 
 	<!-- 삭제 확인 모달 -->
 	{#if showDeleteConfirm}

@@ -25,11 +25,14 @@
 	let announcementContent = $state('');
 	let announcementContentHtml = $state('');
 	let announcementExtractJson = $state(null);
+	let bidFormHtml = $state('');
+	let bidFormExtractJson = $state(null);
 	let announcementSourceFileType = $state('');
 	let announcementAiModel = $state('');
 	let announcementAiExtractedAt = $state('');
 	let announcementWarnings = $state([]);
 	let showAnnouncementPreview = $state(false);
+	let showBidFormPreview = $state(false);
 	let isAnalyzingAnnouncement = $state(false);
 
 	// 다중 입력 상태
@@ -75,6 +78,8 @@
 		announcementContent = '';
 		announcementContentHtml = '';
 		announcementExtractJson = null;
+		bidFormHtml = '';
+		bidFormExtractJson = null;
 		announcementSourceFileType = '';
 		announcementAiModel = '';
 		announcementAiExtractedAt = '';
@@ -109,6 +114,8 @@
 			announcementContent = '';
 			announcementContentHtml = '';
 			announcementExtractJson = null;
+			bidFormHtml = '';
+			bidFormExtractJson = null;
 			announcementWarnings = [error.message || '공고문 분석에 실패했습니다.'];
 			toastMessage = error.message || '공고문 분석에 실패했습니다.';
 			toastType = 'error';
@@ -124,6 +131,8 @@
 		announcementContent = analysis.announcement_content || '';
 		announcementContentHtml = analysis.announcement_content_html || '';
 		announcementExtractJson = analysis.announcement_extract_json || null;
+		bidFormHtml = analysis.bid_form_html || '';
+		bidFormExtractJson = analysis.bid_form_extract_json || null;
 		announcementSourceFileType = analysis.source_file_type || '';
 		announcementAiModel = analysis.model_used || '';
 		announcementAiExtractedAt = analysis.extracted_at || '';
@@ -245,6 +254,9 @@
 				if (announcementExtractJson) {
 					formData.append('announcement_extract_json', JSON.stringify(announcementExtractJson));
 				}
+				if (bidFormExtractJson) {
+					formData.append('bid_form_extract_json', JSON.stringify(bidFormExtractJson));
+				}
 			} else if (announcementFile) {
 				formData.append('announcement_file', announcementFile);
 			}
@@ -308,15 +320,26 @@
 						PDF, HWP, DOC, DOCX 파일을 선택하면 AI가 입찰 정보를 먼저 추출합니다.
 					</p>
 				</div>
-				{#if announcementContentHtml}
-					<button
-						type="button"
-						class="btn btn-sm btn-outline btn-primary"
-						onclick={() => (showAnnouncementPreview = true)}
-					>
-						정리 문서 보기
-					</button>
-				{/if}
+				<div class="flex flex-wrap gap-2">
+					{#if announcementContentHtml}
+						<button
+							type="button"
+							class="btn btn-sm btn-outline btn-primary"
+							onclick={() => (showAnnouncementPreview = true)}
+						>
+							정리 문서 보기
+						</button>
+					{/if}
+					{#if bidFormHtml}
+						<button
+							type="button"
+							class="btn btn-sm btn-outline btn-secondary"
+							onclick={() => (showBidFormPreview = true)}
+						>
+							입찰서 양식 보기
+						</button>
+					{/if}
+				</div>
 			</div>
 
 			<div class="form-control mt-4">
@@ -560,4 +583,11 @@
 	content={announcementContent}
 	contentHtml={announcementContentHtml}
 	title="공고문 정리 - {announcementTitle || announcementFileName}"
+/>
+
+<AnnouncementContentModal
+	bind:show={showBidFormPreview}
+	content=""
+	contentHtml={bidFormHtml}
+	title="입찰서 양식 - {announcementTitle || announcementFileName}"
 />

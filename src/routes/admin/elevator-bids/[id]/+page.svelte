@@ -8,6 +8,8 @@
 	import ContractGeneratorModal from '$lib/components/elevator/ContractGeneratorModal.svelte';
 	import EstimateGeneratorModal from '$lib/components/elevator/EstimateGeneratorModal.svelte';
 	import GeneratedEstimatesList from '$lib/components/elevator/GeneratedEstimatesList.svelte';
+	import BidFormGeneratorModal from '$lib/components/elevator/BidFormGeneratorModal.svelte';
+	import GeneratedBidFormsList from '$lib/components/elevator/GeneratedBidFormsList.svelte';
 
 	let { data } = $props();
 
@@ -36,10 +38,22 @@
 	// 공고문 관련 상태
 	let announcementContent = $state(data.bid.announcement_content || '');
 	let announcementContentHtml = $state(data.bid.announcement_content_html || '');
+	let bidFormHtml = $state(data.bid.bid_form_html || '');
+	let bidFormExtractJson = $state(data.bid.bid_form_extract_json || null);
 	let announcementFile = $state(null);
+	let announcementFileInput;
 	let announcementFileName = $state('');
+	let announcementSourceFileType = $state(data.bid.announcement_source_file_type || '');
+	let announcementAiModel = $state(data.bid.announcement_ai_model || '');
+	let announcementAiExtractedAt = $state(data.bid.announcement_ai_extracted_at || '');
+	let announcementExtractJson = $state(data.bid.announcement_extract_json || null);
+	let announcementWarnings = $state([]);
 	let showAnnouncementModal = $state(false);
+	let showBidFormModal = $state(false);
 	let clearAnnouncement = $state(false);
+	let announcementAnalysisDirty = $state(false);
+	let isAnalyzingAnnouncement = $state(false);
+	let isReanalyzingAnnouncement = $state(false);
 
 	// UI 상태
 	let isSubmitting = $state(false);
@@ -62,6 +76,9 @@
 	// 산출 내역서 생성 상태
 	let showEstimateModal = $state(false);
 	let generatedEstimatesState = $state(data.generatedEstimates || []);
+	let showBidFormGenerateModal = $state(false);
+	let generatedBidFormsState = $state(data.generatedBidForms || []);
+	let generatedDocumentsTab = $state('estimates');
 
 	// 총대수 자동 계산
 	let totalQuantity = $derived(
@@ -76,6 +93,7 @@
 
 	// 계약서 생성 가능 여부 (완료 상태이고 낙찰정보가 있을 때)
 	let canGenerateContract = $derived(status === 'completed' && bidResults.length > 0);
+	let canGenerateBidForm = $derived(Boolean((bidFormHtml || bidFormExtractJson?.detected) && !announcementAnalysisDirty));
 
 	// 계약서 생성 핸들러
 	function handleGenerateContract(result) {
@@ -133,6 +151,111 @@
 	// 다시 분석 실행
 	function handleReanalyze() {
 		runAiAnalysis(true);
+	}
+
+	async function handleAnnouncementFileChange(event) {
+		const file = event.target.files?.[0];
+		if (!file) {
+			announcementFile = null;
+			announcementFileName = '';
+			return;
+		}
+
+		announcementFile = file;
+		announcementFileName = file.name;
+		clearAnnouncement = false;
+		await analyzeAnnouncementFile();
+	}
+
+	async function analyzeAnnouncementFile({
+		successMessage = '공고문 분석이 완료되었습니다. 저장하면 입찰서 양식도 함께 반영됩니다.'
+	} = {}) {
+		if (!announcementFile) return;
+
+		isAnalyzingAnnouncement = true;
+		announcementWarnings = [];
+
+		try {
+			const formData = new FormData();
+			formData.append('announcement_file', announcementFile);
+
+			const response = await fetch('/api/elevator-bids/extract-announcement', {
+				method: 'POST',
+				body: formData
+			});
+			const result = await response.json();
+
+			if (!response.ok || !result.success) {
+				throw new Error(result.error || '공고문 분석에 실패했습니다.');
+			}
+
+			applyAnnouncementAnalysis(result.data, true);
+			toastMessage = successMessage;
+			toastType = 'success';
+		} catch (error) {
+			console.error('공고문 분석 오류:', error);
+			announcementWarnings = [error.message || '공고문 분석에 실패했습니다.'];
+			toastMessage = error.message || '공고문 분석에 실패했습니다.';
+			toastType = 'error';
+		} finally {
+			isAnalyzingAnnouncement = false;
+			setTimeout(() => (toastMessage = ''), 4000);
+		}
+	}
+
+	function applyAnnouncementAnalysis(analysis, markDirty = false) {
+		const fields = analysis.announcement_extract_json?.extracted_fields || {};
+
+		announcementContent = analysis.announcement_content || announcementContent;
+		announcementContentHtml = analysis.announcement_content_html || '';
+		announcementExtractJson = analysis.announcement_extract_json || null;
+		bidFormHtml = analysis.bid_form_html || '';
+		bidFormExtractJson = analysis.bid_form_extract_json || null;
+		announcementSourceFileType = analysis.source_file_type || announcementSourceFileType;
+		announcementAiModel = analysis.model_used || analysis.announcement_ai_model || '';
+		announcementAiExtractedAt = analysis.extracted_at || analysis.announcement_ai_extracted_at || '';
+		announcementWarnings = analysis.warnings || [];
+
+		if (fields.announcement_date) announcementDate = fields.announcement_date;
+		if (fields.bid_deadline_date) bidDeadlineDate = fields.bid_deadline_date;
+		if (fields.announcement_title) announcementTitle = fields.announcement_title;
+		if (fields.complex_name) complexName = fields.complex_name;
+		if (fields.region_sido) regionSido = fields.region_sido;
+		if (fields.region_sigungu) regionSigungu = fields.region_sigungu;
+		if (fields.region_eupmyeondong) regionEupmyeondong = fields.region_eupmyeondong;
+		if (fields.sale_type === 'partial' || fields.sale_type === 'full') saleType = fields.sale_type;
+		if (fields.status === 'ongoing' || fields.status === 'completed') status = fields.status;
+		if (Array.isArray(fields.items_info) && fields.items_info.length > 0) {
+			itemsInfo = fields.items_info.map((item) => ({
+				weight_type: item.weight_type === 'kg' ? 'kg' : 'passenger',
+				weight_value: Number(item.weight_value) || 0,
+				floors: Number(item.floors) || 0,
+				quantity: Number(item.quantity) || 1
+			}));
+		}
+
+		if (markDirty) announcementAnalysisDirty = true;
+	}
+
+	async function reanalyzeStoredAnnouncement() {
+		announcementWarnings = [];
+
+		if (!announcementFile) {
+			announcementFileInput?.click();
+			toastMessage = '원본 공고문 파일을 선택하면 신규 등록과 동일한 AI 분석을 실행합니다.';
+			toastType = 'info';
+			setTimeout(() => (toastMessage = ''), 4000);
+			return;
+		}
+
+		isReanalyzingAnnouncement = true;
+		try {
+			await analyzeAnnouncementFile({
+				successMessage: '공고문 AI 재분석이 완료되었습니다. 저장하면 DB에 반영됩니다.'
+			});
+		} finally {
+			isReanalyzingAnnouncement = false;
+		}
 	}
 
 	// 폼 검증
@@ -218,11 +341,24 @@
 			if (notes.trim()) {
 				formData.append('notes', notes);
 			}
-			if (announcementFile) {
-				formData.append('announcement_file', announcementFile);
-			}
 			if (clearAnnouncement) {
 				formData.append('clear_announcement', 'true');
+			} else if (announcementAnalysisDirty && announcementContent) {
+				formData.append('announcement_content', announcementContent);
+				formData.append('announcement_source_file_name', announcementFileName || data.bid.announcement_source_file_name || '');
+				formData.append('announcement_source_file_type', announcementSourceFileType);
+				formData.append('announcement_ai_model', announcementAiModel);
+				formData.append('announcement_ai_extracted_at', announcementAiExtractedAt);
+				if (announcementExtractJson) {
+					formData.append('announcement_extract_json', JSON.stringify(announcementExtractJson));
+				}
+				if (bidFormExtractJson) {
+					formData.append('bid_form_extract_json', JSON.stringify(bidFormExtractJson));
+				}
+			} else if (announcementFile) {
+				formData.append('announcement_file', announcementFile);
+			} else if (bidFormExtractJson) {
+				formData.append('bid_form_extract_json', JSON.stringify(bidFormExtractJson));
 			}
 
 			const response = await fetch('?/update', {
@@ -507,33 +643,62 @@
 				<!-- 기존 공고문 내용이 있는 경우 -->
 				<div class="mb-4">
 					<div class="bg-base-200 rounded-lg p-4">
-						<div class="flex items-center justify-between mb-2">
-							<span class="text-sm text-gray-500">저장된 공고문 내용</span>
-							<div class="flex gap-2">
-								<button
-									type="button"
-									class="btn btn-sm btn-outline btn-primary"
-									onclick={() => (showAnnouncementModal = true)}
-								>
-									전체 보기
-								</button>
-								<button
-									type="button"
-									class="btn btn-sm btn-outline btn-error"
-									onclick={() => (clearAnnouncement = true)}
-								>
+							<div class="flex flex-col gap-2 mb-2 md:flex-row md:items-center md:justify-between">
+								<span class="text-sm text-gray-500">저장된 공고문 내용</span>
+								<div class="flex flex-wrap gap-2">
+									<button
+										type="button"
+										class="btn btn-sm btn-outline btn-primary"
+										onclick={() => (showAnnouncementModal = true)}
+									>
+										전체 보기
+									</button>
+									{#if bidFormHtml}
+										<button
+											type="button"
+											class="btn btn-sm btn-outline btn-secondary"
+											onclick={() => (showBidFormModal = true)}
+										>
+											입찰서 양식 보기
+										</button>
+									{/if}
+									<button
+										type="button"
+										class="btn btn-sm btn-outline"
+										onclick={reanalyzeStoredAnnouncement}
+										disabled={isReanalyzingAnnouncement || isAnalyzingAnnouncement}
+									>
+										{#if isReanalyzingAnnouncement || isAnalyzingAnnouncement}
+											<span class="loading loading-spinner loading-xs"></span>
+										{/if}
+										공고문 AI 재분석
+									</button>
+									<button
+										type="button"
+										class="btn btn-sm btn-outline btn-error"
+										onclick={() => (clearAnnouncement = true)}
+									>
 									삭제
 								</button>
 							</div>
 						</div>
 						<pre class="whitespace-pre-wrap break-words text-sm leading-relaxed max-h-32 overflow-hidden text-gray-700">{announcementContent.slice(0, 500)}{announcementContent.length > 500 ? '...' : ''}</pre>
-						{#if announcementContent.length > 500}
-							<p class="text-xs text-gray-400 mt-2">
-								총 {announcementContent.length.toLocaleString()}자 (미리보기 500자)
-							</p>
-						{/if}
+							{#if announcementContent.length > 500}
+								<p class="text-xs text-gray-400 mt-2">
+									총 {announcementContent.length.toLocaleString()}자 (미리보기 500자)
+								</p>
+							{/if}
+							{#if announcementWarnings.length > 0}
+								<div class="mt-3 alert alert-warning py-2 text-xs">
+									<div>
+										{#each announcementWarnings as warning (warning)}
+											<p>{warning}</p>
+										{/each}
+									</div>
+								</div>
+							{/if}
+						</div>
 					</div>
-				</div>
 
 				<div class="divider text-sm text-gray-400">새 파일로 대체</div>
 			{/if}
@@ -556,28 +721,40 @@
 			{/if}
 
 			<p class="text-sm text-gray-500 mb-3">
-				PDF, HWP, DOCX 파일을 업로드하면 텍스트 내용이 자동 추출됩니다.
+				PDF, HWP, DOCX 파일을 업로드하면 AI가 공고문과 입찰서 양식을 함께 분석합니다.
 			</p>
 			<div class="form-control">
 				<input
 					type="file"
 					class="file-input file-input-bordered w-full"
 					accept=".pdf,.hwp,.docx"
-					onchange={(e) => {
-						const file = e.target.files?.[0];
-						if (file) {
-							announcementFile = file;
-							announcementFileName = file.name;
-							clearAnnouncement = false; // 새 파일 선택하면 삭제 취소
-						} else {
-							announcementFile = null;
-							announcementFileName = '';
-						}
-					}}
+					bind:this={announcementFileInput}
+					disabled={isAnalyzingAnnouncement || isReanalyzingAnnouncement || isSubmitting}
+					onchange={handleAnnouncementFileChange}
 				/>
+				{#if isAnalyzingAnnouncement}
+					<div class="mt-3 flex items-center gap-3 rounded-lg bg-base-200 p-3 text-sm">
+						<span class="loading loading-spinner loading-sm text-primary"></span>
+						<span>공고문을 분석하고 있습니다. 완료되면 저장 전 항목을 확인할 수 있습니다.</span>
+					</div>
+				{/if}
 				{#if announcementFileName}
 					<div class="label">
-						<span class="label-text-alt text-info">선택된 파일: {announcementFileName}</span>
+						<span class="label-text-alt text-info">
+							선택된 파일: {announcementFileName}
+							{#if announcementAnalysisDirty} · 저장 대기 중{/if}
+						</span>
+					</div>
+				{/if}
+				{#if announcementAnalysisDirty && bidFormHtml}
+					<div class="mt-2">
+						<button
+							type="button"
+							class="btn btn-sm btn-outline btn-secondary"
+							onclick={() => (showBidFormModal = true)}
+						>
+							분석된 입찰서 양식 보기
+						</button>
 					</div>
 				{/if}
 			</div>
@@ -598,6 +775,15 @@
 		<div class="flex justify-end gap-2 flex-wrap">
 			<button
 				type="button"
+				class="btn btn-secondary"
+				onclick={() => (showBidFormGenerateModal = true)}
+				disabled={!canGenerateBidForm}
+				title={canGenerateBidForm ? '저장된 입찰서 양식을 입찰정보로 자동 생성' : announcementAnalysisDirty ? '분석된 입찰서 양식을 먼저 저장하세요' : '공고문 AI 분석으로 입찰서 양식을 먼저 저장하세요'}
+			>
+				📝 입찰서 생성
+			</button>
+			<button
+				type="button"
 				class="btn btn-success"
 				onclick={() => (showEstimateModal = true)}
 				disabled={data.estimateTemplates.length === 0}
@@ -615,8 +801,31 @@
 		</div>
 	</form>
 
-	<!-- 생성된 산출 내역서 목록 -->
-	<GeneratedEstimatesList bind:items={generatedEstimatesState} />
+	<!-- 생성 문서 목록 -->
+	<div class="mt-6">
+		<div class="tabs tabs-bordered">
+			<button
+				type="button"
+				class="tab {generatedDocumentsTab === 'estimates' ? 'tab-active' : ''}"
+				onclick={() => (generatedDocumentsTab = 'estimates')}
+			>
+				산출 내역서 ({generatedEstimatesState.length})
+			</button>
+			<button
+				type="button"
+				class="tab {generatedDocumentsTab === 'bidForms' ? 'tab-active' : ''}"
+				onclick={() => (generatedDocumentsTab = 'bidForms')}
+			>
+				입찰서 ({generatedBidFormsState.length})
+			</button>
+		</div>
+
+		{#if generatedDocumentsTab === 'estimates'}
+			<GeneratedEstimatesList bind:items={generatedEstimatesState} />
+		{:else}
+			<GeneratedBidFormsList bind:items={generatedBidFormsState} />
+		{/if}
+	</div>
 </div>
 
 <!-- 삭제 확인 모달 -->
@@ -644,7 +853,7 @@
 <!-- 토스트 메시지 -->
 {#if toastMessage}
 	<div class="toast toast-end">
-		<div class="alert {toastType === 'success' ? 'alert-success' : 'alert-error'}">
+		<div class="alert {toastType === 'success' ? 'alert-success' : toastType === 'info' ? 'alert-info' : 'alert-error'}">
 			<span>{toastMessage}</span>
 		</div>
 	</div>
@@ -667,6 +876,14 @@
 	title="공고문 내용 - {data.bid.announcement_title}"
 />
 
+<!-- 입찰서 양식 모달 -->
+<AnnouncementContentModal
+	bind:show={showBidFormModal}
+	content=""
+	contentHtml={bidFormHtml}
+	title="입찰서 양식 - {data.bid.announcement_title}"
+/>
+
 <!-- 계약서 생성 모달 -->
 <ContractGeneratorModal
 	bind:show={showContractModal}
@@ -686,6 +903,19 @@
 		onClose={() => (showEstimateModal = false)}
 		onGenerated={(item) => {
 			generatedEstimatesState = [item, ...generatedEstimatesState];
+		}}
+	/>
+{/if}
+
+<!-- 입찰서 생성 모달 -->
+{#if showBidFormGenerateModal}
+	<BidFormGeneratorModal
+		bidId={data.bid.id}
+		bidResults={bidResults}
+		onClose={() => (showBidFormGenerateModal = false)}
+		onGenerated={(item) => {
+			generatedBidFormsState = [item, ...generatedBidFormsState];
+			generatedDocumentsTab = 'bidForms';
 		}}
 	/>
 {/if}
